@@ -30,8 +30,6 @@ def build_embeds(store: Store, guild_id: int) -> list[discord.Embed]:
     pages = leaderboard.render(store.ranking(guild_id))
     embeds = [discord.Embed(description=page, color=COLOR) for page in pages]
     embeds[0].title = "🎲 Just one more"
-    # Players aren't told about resets; the footer only mentions the +1.
-    embeds[-1].set_footer(text="Press for +1.")
     return embeds
 
 
@@ -72,7 +70,7 @@ class Bot(discord.Client):
     async def setup_hook(self) -> None:
         self.register_view()
         # Redraw posted game messages so they match the current version,
-        # such as footers from older releases that mentioned resets.
+        # such as removing footers from older releases.
         self.refresh_all()
         await self.tree.sync()
 

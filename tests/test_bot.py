@@ -51,9 +51,9 @@ def test_game_message_does_not_mention_resets():
     text = " ".join(
         str(part).lower()
         for embed in embeds
-        for part in (embed.title, embed.description, embed.footer.text)
+        for part in (embed.title, embed.description)
     )
-    assert embeds[-1].footer.text == "Press for +1."
+    assert all(embed.footer.text is None for embed in embeds)
     assert "reset" not in text and "%" not in text
 
 
