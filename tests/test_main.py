@@ -90,7 +90,7 @@ def run_main(monkeypatch, tmp_path, request):
 def test_main_uses_the_defaults(run_main, tmp_path):
     bot = run_main()
     store, *numbers = bot.args
-    assert numbers == [1.0, 1.0, 5.0, 5.0]
+    assert numbers == [1.0, 1.0, 5.0, 5.0, 5.0]
     assert bot.token == "token"
     store.set_score(1, 10, 1)
     assert (tmp_path / "just-one-more.sqlite3").exists()
@@ -102,11 +102,12 @@ def test_main_reads_every_setting(run_main, tmp_path):
         RESET_CHANCE_PERCENT="100",
         RESET_MESSAGE_LIFETIME_SECONDS="4",
         OVERTAKE_MESSAGE_LIFETIME_SECONDS="6",
+        USER_MESSAGE_LIFETIME_SECONDS="8",
         DATABASE_FILE="custom.sqlite3",
         LOG_LEVEL="warning",
     )
     _store, *numbers = bot.args
-    assert numbers == [2.0, 100.0, 4.0, 6.0]
+    assert numbers == [2.0, 100.0, 4.0, 6.0, 8.0]
     assert (tmp_path / "custom.sqlite3").exists()
     assert logging.getLogger("just_one_more").level == logging.WARNING
 
@@ -137,6 +138,10 @@ def test_main_reads_every_setting(run_main, tmp_path):
         (
             {"OVERTAKE_MESSAGE_LIFETIME_SECONDS": "x"},
             "OVERTAKE_MESSAGE_LIFETIME_SECONDS must be a number of seconds.",
+        ),
+        (
+            {"USER_MESSAGE_LIFETIME_SECONDS": "x"},
+            "USER_MESSAGE_LIFETIME_SECONDS must be a number of seconds.",
         ),
         (
             {"LOG_LEVEL": "loud"},

@@ -8,13 +8,14 @@ A Discord bot for a game that never ends. Each press of the button adds 1 to you
 - A +1 gets no reply; the leaderboard shows it. A reset gets a private, random cryptic message (from `src/just_one_more/messages.py`) instead of an explanation.
 - Ties go to whoever reached the score first.
 - When a press puts a player strictly above the leader, the bot pings the old leader in the channel and deletes the message after a few seconds (`OVERTAKE_MESSAGE_LIFETIME_SECONDS`, 5 by default). The notification still arrives. A leader who resets themselves gets no ping, since nobody beat them.
+- The game channel is kept for the game: messages members post there are deleted after a few seconds (`USER_MESSAGE_LIFETIME_SECONDS`, 5 by default). Threads and other channels are left alone.
 - The game message updates at most once per second by default (`LEADERBOARD_UPDATE_SECONDS`), grouping fast presses. Discord allows about 5 edits per 5 seconds per channel, so values below 1 make edits queue up rather than arrive faster.
 - A message holds 6,000 characters of embeds, about 140 players. Larger servers show the top players and a count of the rest.
 
 ## Set up
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application. Under **Bot**, reset and copy the token. No privileged intents are needed.
-2. Under **OAuth2 → URL Generator**, select the `bot` and `applications.commands` scopes and the **View Channels**, **Send Messages** and **Embed Links** permissions. Open the generated URL to invite the bot.
+2. Under **OAuth2 → URL Generator**, select the `bot` and `applications.commands` scopes and the **View Channels**, **Send Messages**, **Embed Links** and **Manage Messages** permissions. Manage Messages lets the bot delete members' messages in the game channel. Open the generated URL to invite the bot.
 3. Run it with [uv](https://docs.astral.sh/uv/):
 
    ```sh
@@ -44,7 +45,8 @@ Set these in the environment or `.env`. Only `DISCORD_BOT_TOKEN` is required.
 | `LEADERBOARD_UPDATE_SECONDS` | `1` | Minimum seconds between leaderboard updates. |
 | `RESET_MESSAGE_LIFETIME_SECONDS` | `5` | Seconds before the private reset message disappears. |
 | `OVERTAKE_MESSAGE_LIFETIME_SECONDS` | `5` | Seconds before the overtake ping is deleted. |
-| `LOG_LEVEL` | `DEBUG` | `DEBUG` logs every press, reset, overtake, ping, leaderboard update and `/setup`. `INFO` logs startup and `/setup` only. discord.py's own logs stay at `INFO`. |
+| `USER_MESSAGE_LIFETIME_SECONDS` | `5` | Seconds before a member's message in the game channel is deleted. |
+| `LOG_LEVEL` | `DEBUG` | `DEBUG` logs every press, reset, overtake, ping, deleted message, leaderboard update and `/setup`. `INFO` logs startup and `/setup` only. discord.py's own logs stay at `INFO`. |
 | `LOG_FILE` | Off | Also write the game's and discord.py's logs to this file, such as `logs/just-one-more.log`. The folder is created if needed. In Docker, put it under `/data` so it survives restarts. |
 | `LOG_FILE_MAX_MEGABYTES` | `10` | Size at which the log file rotates: it becomes `.1`, older copies shift up, and a new file starts. `0` turns rotation off. |
 | `LOG_FILE_BACKUP_COUNT` | `5` | Rotated copies to keep, up to 1000. |
