@@ -1,0 +1,51 @@
+# Just one more
+
+A Discord bot for a game that never ends. Press the button to add 1 to your score. But 1% of presses reset you to 0.
+
+The leaderboard shows every player's **current** score, not their best. If someone overtakes the top player, the bot pings the player who lost first place.
+
+## How it plays
+
+- A member with **Manage Server** runs `/setup` in a channel. The bot posts the game message there, with the leaderboard and the **Just one more** button.
+- Each press has a 99% chance of +1 and a 1% chance of a reset to 0. Only the player who pressed sees the result.
+- The game message updates at most once every 3 seconds, so fast presses are grouped into one update.
+- When a press puts a player strictly above the current leader, the bot posts in the channel and pings the old leader. If the leader resets themselves, nobody beat them, so the bot sends no ping.
+- When two players have the same score, the one who reached it first ranks higher.
+- Each server has its own scores. Running `/setup` again moves the game to a new message and keeps the scores.
+
+## Create the Discord application
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and create an application.
+2. Under **Bot**, reset and copy the token. The bot needs no privileged intents.
+3. Under **OAuth2 → URL Generator**, select the `bot` and `applications.commands` scopes. Then select the **View Channels**, **Send Messages** and **Embed Links** permissions.
+4. Open the generated URL to invite the bot to your server.
+
+## Run it
+
+With [uv](https://docs.astral.sh/uv/):
+
+```sh
+echo 'DISCORD_TOKEN=your-token' > .env
+uv run just-one-more
+```
+
+With Docker:
+
+```sh
+docker build -t just-one-more .
+docker run -d --name just-one-more -e DISCORD_TOKEN=your-token \
+  -v just-one-more-data:/data just-one-more
+```
+
+Scores are stored in SQLite at `DATABASE_PATH` (default `just-one-more.sqlite3`, or `/data/just-one-more.sqlite3` in Docker). Slash commands sync globally on startup, so `/setup` can take a few minutes to appear the first time.
+
+## Limits
+
+A Discord message can hold 6,000 characters of embeds, which is room for about 140 players. On larger servers, the leaderboard shows the top players and a count of the rest.
+
+## Develop
+
+```sh
+uv run pytest
+uv run ruff check
+```
