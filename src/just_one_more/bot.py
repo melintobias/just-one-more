@@ -11,7 +11,7 @@ from discord import app_commands
 from dotenv import load_dotenv
 
 from just_one_more import leaderboard
-from just_one_more.game import DICE_CHANCE, RESET_CHANCE, press, steal
+from just_one_more.game import DICE_CHANCE, PIRATE_CHANCE, RESET_CHANCE, press, steal
 from just_one_more.logfile import open_log_file
 from just_one_more.messages import reset_message
 from just_one_more.store import Store
@@ -29,6 +29,10 @@ DICE_CHANCE_PERCENT = DICE_CHANCE * 100
 # runs, so offers made before a restart stop working.
 DICE_OFFER_SECONDS = 60.0
 DICE_OFFER = "🎲 the dice found you"
+PIRATE_CHANCE_PERCENT = PIRATE_CHANCE * 100
+# Seconds a Pirate Token keeps its holder's score safe. Tokens are only
+# kept in memory, so a restart ends them early.
+PIRATE_TOKEN_SECONDS = 14.0
 # Defaults for the optional LOG_FILE.
 LOG_FILE_MAX_MEGABYTES = 10.0
 LOG_FILE_BACKUP_COUNT = 5.0
@@ -109,6 +113,8 @@ class Bot(discord.Client):
         overtake_message_lifetime_seconds: float = OVERTAKE_MESSAGE_LIFETIME_SECONDS,
         user_message_lifetime_seconds: float = USER_MESSAGE_LIFETIME_SECONDS,
         dice_chance_percent: float = DICE_CHANCE_PERCENT,
+        pirate_chance_percent: float = PIRATE_CHANCE_PERCENT,
+        pirate_token_seconds: float = PIRATE_TOKEN_SECONDS,
     ) -> None:
         # discord.py treats intents=None as the defaults too, so mutmut's
         # None mutant here can't change behavior.
@@ -120,6 +126,10 @@ class Bot(discord.Client):
         self.overtake_message_lifetime_seconds = overtake_message_lifetime_seconds
         self.user_message_lifetime_seconds = user_message_lifetime_seconds
         self.dice_chance_percent = dice_chance_percent
+        self.pirate_chance_percent = pirate_chance_percent
+        self.pirate_token_seconds = pirate_token_seconds
+        # (guild, user) -> the task that ends that player's Pirate Token.
+        self._pirates: dict[tuple[int, int], asyncio.Task] = {}
         self.tree = app_commands.CommandTree(self)
         self._pending: dict[int, asyncio.Task] = {}
         self._last_edit: dict[int, float] = {}
@@ -209,6 +219,8 @@ class Bot(discord.Client):
             user.id,
             reset_chance=self.reset_chance_percent / 100,
             dice_chance=self.dice_chance_percent / 100,
+            pirate_chance=self.pirate_chance_percent / 100,
+            protected=(guild_id, user.id) in self._pirates,
         )
 
         if result.was_reset:
@@ -240,6 +252,17 @@ class Bot(discord.Client):
             await interaction.response.send_message(
                 DICE_OFFER, view=view, ephemeral=True
             )
+        elif result.pirate:
+            log.debug(
+                "Guild %s: %s (%s) pressed, %d -> %d, got a Pirate Token",
+                guild_id,
+                user,
+                user.id,
+                result.previous,
+                result.score,
+            )
+            await interaction.response.defer()
+            await self.give_pirate_token(interaction)
         else:
             log.debug(
                 "Guild %s: %s (%s) pressed, %d -> %d",
@@ -269,7 +292,25 @@ class Bot(discord.Client):
         guild_id = interaction.guild_id
         user = interaction.user
         assert guild_id is not None
-        result = steal(self.store, guild_id, user.id)
+        shielded = {uid for gid, uid in self._pirates if gid == guild_id}
+        result = steal(self.store, guild_id, user.id, shielded=shielded)
+        if result.shielded is not None:
+            log.debug(
+                "Guild %s: %s (%s) rolled %d, %s holds a Pirate Token",
+                guild_id,
+                user,
+                user.id,
+                result.roll,
+                result.shielded,
+            )
+            await interaction.response.edit_message(
+                content=(
+                    f"🎲 You rolled a {result.roll}, but <@{result.shielded}>"
+                    " holds a Pirate Token. Nothing stolen."
+                ),
+                view=None,
+            )
+            return
         if result.victim is None:
             log.debug(
                 "Guild %s: %s (%s) rolled %d, nobody to steal from",
@@ -317,10 +358,52 @@ class Bot(discord.Client):
             interaction, overtaken, f"{interaction.user.mention} beat <@{overtaken}>"
         )
 
+    async def give_pirate_token(self, interaction: discord.Interaction) -> None:
+        """Keeps the presser's score safe for a while, announced in the channel."""
+        guild_id = interaction.guild_id
+        assert guild_id is not None
+        user = interaction.user
+        key = (guild_id, user.id)
+        # Protect before any await, so the next press is already safe.
+        self._pirates[key] = asyncio.create_task(self._end_pirate_token(interaction))
+        await self.ping(
+            interaction,
+            user.id,
+            f"🏴‍☠️ {user.mention} found a Pirate Token! Their points are safe"
+            f" for {self.pirate_token_seconds:g} seconds.",
+            delete_after=self.pirate_token_seconds,
+        )
+
+    async def _end_pirate_token(self, interaction: discord.Interaction) -> None:
+        await asyncio.sleep(self.pirate_token_seconds)
+        user = interaction.user
+        del self._pirates[(interaction.guild_id, user.id)]
+        log.debug(
+            "Guild %s: %s (%s) Pirate Token ran out",
+            interaction.guild_id,
+            user,
+            user.id,
+        )
+        await self.ping(
+            interaction,
+            user.id,
+            f"🏴‍☠️ {user.mention}'s Pirate Token has run out.",
+        )
+
     async def ping(
-        self, interaction: discord.Interaction, target: int, content: str
+        self,
+        interaction: discord.Interaction,
+        target: int,
+        content: str,
+        delete_after: float | None = None,
     ) -> None:
-        """Pings target in the channel, then deletes the message."""
+        """Pings target in the channel, then deletes the message.
+
+        It is deleted after delete_after seconds, by default the overtake
+        message lifetime.
+        """
+        if delete_after is None:
+            delete_after = self.overtake_message_lifetime_seconds
         channel = interaction.channel
         if channel is None:
             log.debug(
@@ -336,7 +419,7 @@ class Bot(discord.Client):
                 # Public so the old leader is pinged (a private message
                 # only reaches the presser), then deleted to keep the
                 # channel clean.
-                delete_after=self.overtake_message_lifetime_seconds,
+                delete_after=delete_after,
             )
         except discord.HTTPException:
             log.exception(
@@ -351,7 +434,7 @@ class Bot(discord.Client):
             interaction.guild_id,
             target,
             channel.id,
-            self.overtake_message_lifetime_seconds,
+            delete_after,
         )
 
     def embeds(self, guild_id: int) -> list[discord.Embed]:
