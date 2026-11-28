@@ -168,12 +168,12 @@ class Bot(discord.Client):
                 result.overtook,
                 result.score,
             )
-            await self.ping_overtaken(interaction, result.overtook, result.score)
+            await self.ping_overtaken(interaction, result.overtook)
 
         self.schedule_refresh(guild_id)
 
     async def ping_overtaken(
-        self, interaction: discord.Interaction, overtaken: int, score: int
+        self, interaction: discord.Interaction, overtaken: int
     ) -> None:
         channel = interaction.channel
         if channel is None:
@@ -183,8 +183,7 @@ class Bot(discord.Client):
             return
         try:
             await channel.send(
-                f"<@{overtaken}>, {interaction.user.mention} just overtook you"
-                f" with **{score}**! 👑",
+                f"{interaction.user.mention} beat <@{overtaken}>",
                 allowed_mentions=discord.AllowedMentions(
                     users=[discord.Object(overtaken)]
                 ),

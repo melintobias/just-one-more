@@ -119,9 +119,9 @@ def test_overtake_ping_is_public_then_deleted():
     interaction.guild_id = 1
     interaction.user.mention = "<@20>"
     interaction.channel.send = AsyncMock()
-    asyncio.run(bot.ping_overtaken(interaction, 10, 12))
+    asyncio.run(bot.ping_overtaken(interaction, 10))
     sent = interaction.channel.send.call_args
-    assert sent.args[0].startswith("<@10>, <@20> just overtook you")
+    assert sent.args[0] == "<@20> beat <@10>"
     assert sent.kwargs["delete_after"] == 7
     assert [user.id for user in sent.kwargs["allowed_mentions"].users] == [10]
     assert "ephemeral" not in sent.kwargs
