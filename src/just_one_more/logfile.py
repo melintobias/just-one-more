@@ -30,6 +30,8 @@ def open_log_file(path: str, max_bytes: int, backup_count: int) -> logging.Handl
             encoding="utf-8",
         )
     except OSError as error:
-        raise SystemExit(f"Can't open LOG_FILE {file}: {error.strerror}") from None
+        raise SystemExit(
+            f"Can't open LOG_FILE {file}: {error.strerror or error}"
+        ) from None
     handler.setFormatter(logging.Formatter(FORMAT, DATE_FORMAT, style="{"))
     return handler

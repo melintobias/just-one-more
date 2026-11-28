@@ -125,3 +125,12 @@ def test_tiny_size_still_rotates(monkeypatch, tmp_path, root_handlers):
     setup_log_file()
     handler = root_handlers.handlers[-1]
     assert handler.maxBytes == 1
+
+
+def test_error_without_a_reason_code_still_explains(monkeypatch, tmp_path):
+    def fail(*args, **kwargs):
+        raise OSError("disk went away")
+
+    monkeypatch.setattr("just_one_more.logfile.RotatingFileHandler", fail)
+    with pytest.raises(SystemExit, match="disk went away"):
+        open_log_file(str(tmp_path / "bot.log"), MB, 5)
