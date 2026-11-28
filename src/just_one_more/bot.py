@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 
 from just_one_more import leaderboard
 from just_one_more.game import RESET_CHANCE, press
+from just_one_more.logfile import open_log_file
 from just_one_more.messages import reset_message
 from just_one_more.store import Store
 
@@ -23,6 +24,9 @@ PRESS_ID = "just-one-more:press"
 # faster makes discord.py queue the edits instead.
 LEADERBOARD_UPDATE_SECONDS = 1.0
 RESET_CHANCE_PERCENT = RESET_CHANCE * 100
+# Defaults for the optional LOG_FILE.
+LOG_FILE_MAX_MEGABYTES = 10.0
+LOG_FILE_BACKUP_COUNT = 5.0
 # Default seconds before a private reset message disappears.
 RESET_MESSAGE_LIFETIME_SECONDS = 5.0
 COLOR = discord.Color.gold()
@@ -325,6 +329,7 @@ def main() -> None:
         raise SystemExit("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL.")
     # Only the game's own logs; discord.py stays at INFO.
     logging.getLogger("just_one_more").setLevel(log_level)
+    setup_log_file()
     bot = Bot(
         store,
         leaderboard_update_seconds,
@@ -355,3 +360,28 @@ def env_number(name: str, default: float, maximum: float | None, unit: str) -> f
         limit = f"between 0 and {maximum:g}" if maximum is not None else "0 or more"
         raise SystemExit(f"{name} must be {limit}.")
     return value
+
+
+def setup_log_file() -> None:
+    """Also writes logs to LOG_FILE, if it is set. Off by default."""
+    path = os.environ.get("LOG_FILE", "").strip()
+    if not path:
+        return
+    max_megabytes = env_number(
+        "LOG_FILE_MAX_MEGABYTES", LOG_FILE_MAX_MEGABYTES, maximum=None, unit="megabytes"
+    )
+    backup_count = env_number(
+        "LOG_FILE_BACKUP_COUNT", LOG_FILE_BACKUP_COUNT, maximum=None, unit="files"
+    )
+    if not backup_count.is_integer():
+        raise SystemExit("LOG_FILE_BACKUP_COUNT must be a whole number.")
+    if max_megabytes and not backup_count:
+        # Python never rotates a file that has no backups, so it would
+        # grow forever while looking size-limited.
+        raise SystemExit(
+            "LOG_FILE_BACKUP_COUNT must be at least 1, or set"
+            " LOG_FILE_MAX_MEGABYTES to 0 to turn rotation off."
+        )
+    handler = open_log_file(path, max_megabytes, int(backup_count))
+    # On the root logger, so the file gets the game's and discord.py's logs.
+    logging.getLogger().addHandler(handler)

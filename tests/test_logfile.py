@@ -1,0 +1,109 @@
+import logging
+
+import pytest
+
+from just_one_more.bot import setup_log_file
+from just_one_more.logfile import open_log_file
+
+
+@pytest.fixture
+def root_handlers():
+    """Removes and closes any handlers a test adds to the root logger."""
+    root = logging.getLogger()
+    before = list(root.handlers)
+    yield root
+    for handler in root.handlers[:]:
+        if handler not in before:
+            root.removeHandler(handler)
+            handler.close()
+
+
+def write(handler, name, message, level=logging.INFO):
+    handler.handle(logging.LogRecord(name, level, __file__, 1, message, None, None))
+
+
+def test_writes_formatted_lines_and_creates_the_folder(tmp_path):
+    path = tmp_path / "logs" / "nested" / "bot.log"
+    handler = open_log_file(str(path), 10, 5)
+    write(handler, "just_one_more.bot", "pressed, 0 -> 1 ✓")
+    handler.close()
+    text = path.read_text(encoding="utf-8")
+    assert "[INFO    ] just_one_more.bot: pressed, 0 -> 1 ✓" in text
+
+
+def test_appends_across_restarts(tmp_path):
+    path = tmp_path / "bot.log"
+    for message in ("first run", "second run"):
+        handler = open_log_file(str(path), 10, 5)
+        write(handler, "x", message)
+        handler.close()
+    assert path.read_text().count("run") == 2
+
+
+def test_rotates_by_size_and_keeps_backups(tmp_path):
+    path = tmp_path / "bot.log"
+    handler = open_log_file(str(path), 0.001, 2)  # about 1 KB
+    for i in range(100):
+        write(handler, "x", f"line {i} " + "x" * 50)
+    handler.close()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "bot.log",
+        "bot.log.1",
+        "bot.log.2",
+    ]
+    assert path.stat().st_size <= 1100
+
+
+def test_folder_as_path_fails_clearly(tmp_path):
+    with pytest.raises(SystemExit, match="is a folder"):
+        open_log_file(str(tmp_path), 10, 5)
+
+
+def test_unwritable_path_fails_clearly(tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    with pytest.raises(SystemExit, match="Can't open LOG_FILE"):
+        open_log_file(str(blocker / "bot.log"), 10, 5)
+
+
+def test_off_by_default(monkeypatch, root_handlers):
+    monkeypatch.delenv("LOG_FILE", raising=False)
+    before = list(root_handlers.handlers)
+    setup_log_file()
+    assert root_handlers.handlers == before
+
+
+def test_gets_game_and_discord_logs(monkeypatch, tmp_path, root_handlers):
+    path = tmp_path / "bot.log"
+    monkeypatch.setenv("LOG_FILE", str(path))
+    setup_log_file()
+    logging.getLogger("just_one_more").setLevel("DEBUG")
+    logging.getLogger("just_one_more.bot").debug("game event")
+    logging.getLogger("discord.client").warning("discord event")
+    text = path.read_text()
+    assert "game event" in text and "discord event" in text
+
+
+@pytest.mark.parametrize(
+    "settings, error",
+    [
+        ({"LOG_FILE_BACKUP_COUNT": "1.5"}, "whole number"),
+        ({"LOG_FILE_BACKUP_COUNT": "0"}, "at least 1"),
+        ({"LOG_FILE_MAX_MEGABYTES": "-1"}, "0 or more"),
+    ],
+)
+def test_bad_rotation_settings_fail(
+    monkeypatch, tmp_path, root_handlers, settings, error
+):
+    monkeypatch.setenv("LOG_FILE", str(tmp_path / "bot.log"))
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(SystemExit, match=error):
+        setup_log_file()
+
+
+def test_no_rotation_allows_zero_backups(monkeypatch, tmp_path, root_handlers):
+    monkeypatch.setenv("LOG_FILE", str(tmp_path / "bot.log"))
+    monkeypatch.setenv("LOG_FILE_MAX_MEGABYTES", "0")
+    monkeypatch.setenv("LOG_FILE_BACKUP_COUNT", "0")
+    setup_log_file()

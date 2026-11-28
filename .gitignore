@@ -7,3 +7,5 @@ __pycache__/
 *.sqlite3
 .pytest_cache/
 .ruff_cache/
+*.log
+*.log.[0-9]*
