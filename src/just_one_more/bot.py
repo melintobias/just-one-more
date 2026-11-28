@@ -42,6 +42,9 @@ RESET_MESSAGE_LIFETIME_SECONDS = 5.0
 # Default seconds before an overtake ping is deleted. The ping
 # notification is still delivered; only the message goes away.
 OVERTAKE_MESSAGE_LIFETIME_SECONDS = 5.0
+# Default seconds before a member's message in the game channel is
+# deleted, so the channel only holds the game.
+USER_MESSAGE_LIFETIME_SECONDS = 5.0
 COLOR = discord.Color.gold()
 
 
@@ -107,6 +110,7 @@ class Bot(discord.Client):
         reset_chance_percent: float = RESET_CHANCE_PERCENT,
         reset_message_lifetime_seconds: float = RESET_MESSAGE_LIFETIME_SECONDS,
         overtake_message_lifetime_seconds: float = OVERTAKE_MESSAGE_LIFETIME_SECONDS,
+        user_message_lifetime_seconds: float = USER_MESSAGE_LIFETIME_SECONDS,
         dice_chance_percent: float = DICE_CHANCE_PERCENT,
     ) -> None:
         # discord.py treats intents=None as the defaults too, so mutmut's
@@ -117,6 +121,7 @@ class Bot(discord.Client):
         self.reset_chance_percent = reset_chance_percent
         self.reset_message_lifetime_seconds = reset_message_lifetime_seconds
         self.overtake_message_lifetime_seconds = overtake_message_lifetime_seconds
+        self.user_message_lifetime_seconds = user_message_lifetime_seconds
         self.dice_chance_percent = dice_chance_percent
         self.tree = app_commands.CommandTree(self)
         self._pending: dict[int, asyncio.Task] = {}
@@ -149,6 +154,37 @@ class Bot(discord.Client):
 
     async def on_ready(self) -> None:
         log.info("Connected as %s to %d servers", self.user, len(self.guilds))
+
+    async def on_message(self, message: discord.Message) -> None:
+        """Deletes members' messages in the game channel after a while."""
+        guild = message.guild
+        # The bot's own messages are the game, overtake and dice pings, which
+        # manage their own lifetimes.
+        if guild is None or message.author == self.user:
+            return
+        game = self.store.game_message(guild.id)
+        if game is None or message.channel.id != game.channel_id:
+            return
+        log.debug(
+            "Guild %s: deleting message %s by %s (%s) in %ss",
+            guild.id,
+            message.id,
+            message.author,
+            message.author.id,
+            self.user_message_lifetime_seconds,
+        )
+        await asyncio.sleep(self.user_message_lifetime_seconds)
+        try:
+            await message.delete()
+        except discord.NotFound:
+            log.debug("Guild %s: message %s was already deleted", guild.id, message.id)
+        except discord.HTTPException:
+            log.exception(
+                "Guild %s: could not delete message %s in channel %s",
+                guild.id,
+                message.id,
+                message.channel.id,
+            )
 
     def refresh_all(self) -> None:
         guilds = self.store.game_guilds()
@@ -455,6 +491,12 @@ def main() -> None:
         maximum=None,
         unit="seconds",
     )
+    user_message_lifetime_seconds = env_number(
+        "USER_MESSAGE_LIFETIME_SECONDS",
+        USER_MESSAGE_LIFETIME_SECONDS,
+        maximum=None,
+        unit="seconds",
+    )
     log_level = os.environ.get("LOG_LEVEL", "").strip().upper() or "DEBUG"
     if log_level not in logging.getLevelNamesMapping():
         raise SystemExit("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL.")
@@ -470,6 +512,7 @@ def main() -> None:
         reset_chance_percent,
         reset_message_lifetime_seconds,
         overtake_message_lifetime_seconds,
+        user_message_lifetime_seconds,
         dice_chance_percent,
     )
     # root_logger=True prints the game's logs too, not only discord.py's.
