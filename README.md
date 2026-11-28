@@ -44,7 +44,7 @@ Settings, read from the environment or `.env`:
 - `LEADERBOARD_UPDATE_SECONDS`: minimum seconds between leaderboard updates. Defaults to `1`.
 - `LOG_FILE`: also write logs to this file, such as `logs/just-one-more.log`. Off by default. The folder is created if needed, and the file gets the game's logs and discord.py's. In Docker, put it under `/data` so it survives restarts.
 - `LOG_FILE_MAX_MEGABYTES`: size at which the log file is rotated: it is renamed to `.1`, older copies shift up, and a new file starts. Defaults to `10`. `0` turns rotation off.
-- `LOG_FILE_BACKUP_COUNT`: how many rotated copies to keep. Defaults to `5`.
+- `LOG_FILE_BACKUP_COUNT`: how many rotated copies to keep, up to 1000. Defaults to `5`.
 - `LOG_LEVEL`: how much the game logs. Defaults to `DEBUG`, which logs every press, reset, overtake, ping, leaderboard update and `/setup`. Use `INFO` for startup and `/setup` only. discord.py's own logs stay at `INFO`.
 - `RESET_MESSAGE_LIFETIME_SECONDS`: seconds before the private reset message disappears. Defaults to `5`.
 - `RESET_CHANCE_PERCENT`: chance, in percent from 0 to 100, that a press resets the player to 0. Defaults to `1`. Decimals such as `0.5` work. Players are never told about this chance.

@@ -27,6 +27,8 @@ RESET_CHANCE_PERCENT = RESET_CHANCE * 100
 # Defaults for the optional LOG_FILE.
 LOG_FILE_MAX_MEGABYTES = 10.0
 LOG_FILE_BACKUP_COUNT = 5.0
+# Each rotation renames every backup, so keep the count sensible.
+MAX_LOG_FILE_BACKUP_COUNT = 1000
 # Default seconds before a private reset message disappears.
 RESET_MESSAGE_LIFETIME_SECONDS = 5.0
 COLOR = discord.Color.gold()
@@ -371,7 +373,10 @@ def setup_log_file() -> None:
         "LOG_FILE_MAX_MEGABYTES", LOG_FILE_MAX_MEGABYTES, maximum=None, unit="megabytes"
     )
     backup_count = env_number(
-        "LOG_FILE_BACKUP_COUNT", LOG_FILE_BACKUP_COUNT, maximum=None, unit="files"
+        "LOG_FILE_BACKUP_COUNT",
+        LOG_FILE_BACKUP_COUNT,
+        maximum=MAX_LOG_FILE_BACKUP_COUNT,
+        unit="files",
     )
     if not backup_count.is_integer():
         raise SystemExit("LOG_FILE_BACKUP_COUNT must be a whole number.")

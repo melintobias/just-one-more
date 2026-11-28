@@ -91,6 +91,7 @@ def test_gets_game_and_discord_logs(monkeypatch, tmp_path, root_handlers):
     [
         ({"LOG_FILE_BACKUP_COUNT": "1.5"}, "whole number"),
         ({"LOG_FILE_BACKUP_COUNT": "0"}, "at least 1"),
+        ({"LOG_FILE_BACKUP_COUNT": "1e12"}, "between 0 and 1000"),
         ({"LOG_FILE_MAX_MEGABYTES": "-1"}, "0 or more"),
     ],
 )
