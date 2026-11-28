@@ -111,3 +111,17 @@ def test_presses_and_resets_are_logged(monkeypatch, caplog):
     messages = [record.getMessage() for record in caplog.records]
     assert any("pressed, 0 -> 1" in m for m in messages)
     assert any("reset from 0 to 0" in m for m in messages)
+
+
+def test_overtake_ping_is_public_then_deleted():
+    bot = Bot(Store(), overtake_message_lifetime_seconds=7)
+    interaction = MagicMock(spec=discord.Interaction)
+    interaction.guild_id = 1
+    interaction.user.mention = "<@20>"
+    interaction.channel.send = AsyncMock()
+    asyncio.run(bot.ping_overtaken(interaction, 10, 12))
+    sent = interaction.channel.send.call_args
+    assert sent.args[0].startswith("<@10>, <@20> just overtook you")
+    assert sent.kwargs["delete_after"] == 7
+    assert [user.id for user in sent.kwargs["allowed_mentions"].users] == [10]
+    assert "ephemeral" not in sent.kwargs

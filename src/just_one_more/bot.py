@@ -31,6 +31,9 @@ LOG_FILE_BACKUP_COUNT = 5.0
 MAX_LOG_FILE_BACKUP_COUNT = 1000
 # Default seconds before a private reset message disappears.
 RESET_MESSAGE_LIFETIME_SECONDS = 5.0
+# Default seconds before an overtake ping is deleted. The ping
+# notification is still delivered; only the message goes away.
+OVERTAKE_MESSAGE_LIFETIME_SECONDS = 10.0
 COLOR = discord.Color.gold()
 
 
@@ -66,12 +69,14 @@ class Bot(discord.Client):
         leaderboard_update_seconds: float = LEADERBOARD_UPDATE_SECONDS,
         reset_chance_percent: float = RESET_CHANCE_PERCENT,
         reset_message_lifetime_seconds: float = RESET_MESSAGE_LIFETIME_SECONDS,
+        overtake_message_lifetime_seconds: float = OVERTAKE_MESSAGE_LIFETIME_SECONDS,
     ) -> None:
         super().__init__(intents=discord.Intents.default())
         self.store = store
         self.leaderboard_update_seconds = leaderboard_update_seconds
         self.reset_chance_percent = reset_chance_percent
         self.reset_message_lifetime_seconds = reset_message_lifetime_seconds
+        self.overtake_message_lifetime_seconds = overtake_message_lifetime_seconds
         self.tree = app_commands.CommandTree(self)
         self._pending: dict[int, asyncio.Task] = {}
         self._last_edit: dict[int, float] = {}
@@ -183,6 +188,10 @@ class Bot(discord.Client):
                 allowed_mentions=discord.AllowedMentions(
                     users=[discord.Object(overtaken)]
                 ),
+                # Public so the old leader is pinged (a private message
+                # only reaches the presser), then deleted to keep the
+                # channel clean.
+                delete_after=self.overtake_message_lifetime_seconds,
             )
         except discord.HTTPException:
             log.exception(
@@ -193,10 +202,11 @@ class Bot(discord.Client):
             )
             return
         log.debug(
-            "Guild %s: pinged %s in channel %s",
+            "Guild %s: pinged %s in channel %s, deleting in %ss",
             interaction.guild_id,
             overtaken,
             channel.id,
+            self.overtake_message_lifetime_seconds,
         )
 
     def embeds(self, guild_id: int) -> list[discord.Embed]:
@@ -325,6 +335,12 @@ def main() -> None:
         maximum=None,
         unit="seconds",
     )
+    overtake_message_lifetime_seconds = env_number(
+        "OVERTAKE_MESSAGE_LIFETIME_SECONDS",
+        OVERTAKE_MESSAGE_LIFETIME_SECONDS,
+        maximum=None,
+        unit="seconds",
+    )
     log_level = os.environ.get("LOG_LEVEL", "").strip().upper() or "DEBUG"
     if log_level not in logging.getLevelNamesMapping():
         raise SystemExit("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL.")
@@ -339,6 +355,7 @@ def main() -> None:
         leaderboard_update_seconds,
         reset_chance_percent,
         reset_message_lifetime_seconds,
+        overtake_message_lifetime_seconds,
     )
     # root_logger=True prints the game's logs too, not only discord.py's.
     bot.run(token, root_logger=True)

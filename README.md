@@ -9,7 +9,7 @@ The leaderboard shows every player's **current** score, not their best. If someo
 - A member with **Manage Server** runs `/setup` in a channel. The bot posts the game message there, with the leaderboard and the **Just one more** button.
 - Each press has a 99% chance of +1 and a 1% chance of a reset to 0. Set `RESET_CHANCE_PERCENT` to change the reset chance. The bot sends no reply to a +1; the leaderboard shows it. On a reset, the player privately gets a random cryptic message (see `src/just_one_more/messages.py`) instead of being told what happened.
 - The game message updates at most once per second by default, so fast presses are grouped into one update. Set `LEADERBOARD_UPDATE_SECONDS` (seconds) to change this. Discord allows about 5 edits per 5 seconds per channel, so values below 1 make edits queue up rather than arrive faster.
-- When a press puts a player strictly above the current leader, the bot posts in the channel and pings the old leader. If the leader resets themselves, nobody beat them, so the bot sends no ping.
+- When a press puts a player strictly above the current leader, the bot posts in the channel and pings the old leader, then deletes the message after a few seconds (10 by default). The ping notification still arrives. If the leader resets themselves, nobody beat them, so the bot sends no ping.
 - When two players have the same score, the one who reached it first ranks higher.
 - Each server has its own scores. Running `/setup` again moves the game to a new message and keeps the scores.
 
@@ -47,6 +47,7 @@ Settings, read from the environment or `.env`:
 - `LOG_FILE_BACKUP_COUNT`: how many rotated copies to keep, up to 1000. Defaults to `5`.
 - `LOG_LEVEL`: how much the game logs. Defaults to `DEBUG`, which logs every press, reset, overtake, ping, leaderboard update and `/setup`. Use `INFO` for startup and `/setup` only. discord.py's own logs stay at `INFO`.
 - `RESET_MESSAGE_LIFETIME_SECONDS`: seconds before the private reset message disappears. Defaults to `5`.
+- `OVERTAKE_MESSAGE_LIFETIME_SECONDS`: seconds before the overtake ping is deleted. Defaults to `10`. The old leader still gets the notification.
 - `RESET_CHANCE_PERCENT`: chance, in percent from 0 to 100, that a press resets the player to 0. Defaults to `1`. Decimals such as `0.5` work. Players are never told about this chance.
 
 Slash commands sync globally on startup, so `/setup` can take a few minutes to appear the first time.
