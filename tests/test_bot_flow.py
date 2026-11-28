@@ -1,15 +1,15 @@
 """Bot behavior end to end, with Discord replaced by mocks."""
 
 import asyncio
-import random
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
+from rolls import MISS, Rolls, press_rolls
 
 import just_one_more.bot as bot_module
-from just_one_more import game, leaderboard
+from just_one_more import leaderboard
 from just_one_more.bot import COLOR, Bot, build_embeds
 from just_one_more.store import Store
 
@@ -56,42 +56,34 @@ def test_startup_registers_the_button_redraws_and_syncs_commands():
     assert bot.view.children[0].custom_id == bot_module.PRESS_ID
 
 
-def press_once(bot, roll, monkeypatch, user_id=10):
+def press_once(bot, rolls, user_id=10):
+    bot.game.rng = rolls
     interaction = MagicMock(spec=discord.Interaction)
     interaction.guild_id = 1
     interaction.user.id = user_id
     interaction.response.send_message = AsyncMock()
     interaction.response.defer = AsyncMock()
-    rng = random.Random()
-    rng.random = lambda: roll
-    monkeypatch.setattr(
-        bot_module,
-        "press",
-        lambda *args, **kwargs: game.press(*args, rng=rng, **kwargs),
-    )
     asyncio.run(bot.on_press(interaction))
     return interaction
 
 
-def test_press_uses_the_configured_reset_chance(monkeypatch):
-    bot = Bot(Store(), reset_chance_percent=100)
-    bot.schedule_refresh = lambda guild_id: None
+def test_press_uses_the_configured_reset_chance():
     # 0.995 resets at 100% but not at 99%, so the percent is divided by 100.
-    press_once(bot, 0.995, monkeypatch)
-    assert bot.store.score(1, 10) == 0
-    bot.reset_chance_percent = 50
-    press_once(bot, 0.6, monkeypatch)
-    assert bot.store.score(1, 10) == 1
+    for percent, score in [(100, 0), (99, 1)]:
+        bot = Bot(Store(), reset_chance_percent=percent)
+        bot.schedule_refresh = lambda guild_id: None
+        press_once(bot, Rolls(0.995, MISS, MISS))
+        assert bot.store.score(1, 10) == score
 
 
-def test_overtake_pings_the_old_leader_and_redraws(monkeypatch):
+def test_overtake_pings_the_old_leader_and_redraws():
     bot = Bot(Store())
     bot.store.set_score(1, 20, 1)
     bot.store.set_score(1, 10, 1)
     bot.ping_overtaken = AsyncMock()
     redrawn = []
     bot.schedule_refresh = redrawn.append
-    interaction = press_once(bot, 0.5, monkeypatch)
+    interaction = press_once(bot, press_rolls())
     bot.ping_overtaken.assert_awaited_once_with(interaction, 20)
     assert redrawn == [1]
 

@@ -6,8 +6,9 @@ A Discord bot for a game that never ends. Each press of the button adds 1 to you
 
 - A member with **Manage Server** runs `/setup` in a channel to post the game message: the leaderboard and the **Just one more** button. Each server has its own scores. Running `/setup` again moves the game to a new message and keeps them.
 - A +1 gets no reply; the leaderboard shows it. A reset gets a private, random cryptic message (from `src/just_one_more/messages.py`) instead of an explanation.
-- 2% of presses (`DICE_CHANCE_PERCENT`) still give +1 and also show a private **Roll the dice** button. The die rolls 1 to 6 and picks that place on the leaderboard: you take that player's whole score and theirs goes to 0. The bot pings them in the channel and deletes the message after `OVERTAKE_MESSAGE_LIFETIME_SECONDS`. If the die lands on your own place or an empty one, nothing happens. The offer disappears after 60 seconds, and offers made before a restart stop working.
-- 1 press in 137 gives +1 and a **Pirate Token**, which the bot announces in the channel. For 14 seconds the holder's presses never reset, and a dice roll that lands on them steals nothing. The bot announces when the token runs out. A holder can't get another token until then, and a restart ends tokens early.
+- Resets, dice offers and Pirate Tokens each roll on their own, so one press can bring several. Odds are fixed when the press starts.
+- 2% of presses (`DICE_CHANCE_PERCENT`) also show a private **Roll the dice** button. The die rolls 1 to 6 and picks that place on the leaderboard: you take that player's whole score and theirs goes to 0. The bot pings them in the channel and deletes the message after `OVERTAKE_MESSAGE_LIFETIME_SECONDS`. If the die lands on your own place or an empty one, nothing happens. The offer disappears after 60 seconds, and offers made before a restart stop working.
+- 1 press in 137 also gives a **Pirate Token**, which the bot announces in the channel. For 14 seconds the holder's presses never reset, and a dice roll that lands on them steals nothing. The bot announces when the token runs out. Getting another token while holding one starts the 14 seconds over. A restart ends tokens early.
 - Ties go to whoever reached the score first.
 - When a press puts a player strictly above the leader, the bot pings the old leader in the channel and deletes the message after a few seconds (`OVERTAKE_MESSAGE_LIFETIME_SECONDS`, 5 by default). The notification still arrives. A leader who resets themselves gets no ping, since nobody beat them.
 - The game channel is kept for the game: messages members post there are deleted after a few seconds (`USER_MESSAGE_LIFETIME_SECONDS`, 5 by default). Threads and other channels are left alone.
@@ -44,7 +45,7 @@ Set these in the environment or `.env`. Only `DISCORD_BOT_TOKEN` is required.
 | `DISCORD_BOT_TOKEN` | | The bot token. |
 | `DATABASE_FILE` | `just-one-more.sqlite3`, or `/data/just-one-more.sqlite3` in Docker | The SQLite file. |
 | `RESET_CHANCE_PERCENT` | `1` | Chance, in percent from 0 to 100, that a press resets to 0. Decimals such as `0.5` work. Players are never told it. |
-| `DICE_CHANCE_PERCENT` | `2` | Chance, in percent from 0 to 100, that a press offers the dice. It never comes up on a press that resets. |
+| `DICE_CHANCE_PERCENT` | `2` | Chance, in percent from 0 to 100, that a press offers the dice. It can come with a reset on the same press. |
 | `LEADERBOARD_UPDATE_SECONDS` | `1` | Minimum seconds between leaderboard updates. |
 | `RESET_MESSAGE_LIFETIME_SECONDS` | `5` | Seconds before the private reset message disappears. |
 | `OVERTAKE_MESSAGE_LIFETIME_SECONDS` | `5` | Seconds before the overtake ping is deleted. |
