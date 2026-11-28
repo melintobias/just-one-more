@@ -7,7 +7,7 @@ The leaderboard shows every player's **current** score, not their best. If someo
 ## How it plays
 
 - A member with **Manage Server** runs `/setup` in a channel. The bot posts the game message there, with the leaderboard and the **Just one more** button.
-- Each press has a 99% chance of +1 and a 1% chance of a reset to 0. Only the player who pressed sees the result.
+- Each press has a 99% chance of +1 and a 1% chance of a reset to 0. The bot sends no reply; the leaderboard shows the result.
 - The game message updates at most once every 3 seconds, so fast presses are grouped into one update.
 - When a press puts a player strictly above the current leader, the bot posts in the channel and pings the old leader. If the leader resets themselves, nobody beat them, so the bot sends no ping.
 - When two players have the same score, the one who reached it first ranks higher.

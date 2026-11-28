@@ -75,11 +75,8 @@ class Bot(discord.Client):
         user = interaction.user
         result = press(self.store, guild_id, user.id)
 
-        if result.was_reset:
-            text = "💥 Unlucky! You were reset to **0**."
-        else:
-            text = f"+1! Your score is now **{result.score}**."
-        await interaction.response.send_message(text, ephemeral=True)
+        # Acknowledge the press without a reply; the leaderboard shows the result.
+        await interaction.response.defer()
 
         if result.overtook is not None and interaction.channel is not None:
             await interaction.channel.send(
