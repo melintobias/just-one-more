@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 import os
 import time
 
@@ -173,15 +174,22 @@ def main() -> None:
 
 
 def env_number(name: str, default: float, maximum: float | None) -> float:
-    """Reads a number from the environment, from 0 up to maximum."""
-    raw = os.environ.get(name)
-    if raw is None:
+    """Reads a finite number from the environment, from 0 up to maximum.
+
+    A missing or empty setting gives the default.
+    """
+    raw = os.environ.get(name, "").strip()
+    if not raw:
         return default
     try:
         value = float(raw)
     except ValueError:
         raise SystemExit(f"{name} must be a number.") from None
-    if not 0 <= value <= (maximum if maximum is not None else float("inf")):
+    if (
+        not math.isfinite(value)
+        or value < 0
+        or (maximum is not None and value > maximum)
+    ):
         limit = f"between 0 and {maximum:g}" if maximum is not None else "0 or more"
         raise SystemExit(f"{name} must be {limit}.")
     return value
