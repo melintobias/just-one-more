@@ -168,12 +168,16 @@ def main() -> None:
     if not token:
         raise SystemExit("Set DISCORD_TOKEN in the environment or a .env file.")
     store = Store(os.environ.get("DATABASE_PATH", "just-one-more.sqlite3"))
-    edit_interval = env_number("EDIT_INTERVAL", EDIT_INTERVAL, maximum=None)
-    reset_percent = env_number("RESET_PERCENT", RESET_CHANCE * 100, maximum=100)
+    edit_interval = env_number(
+        "EDIT_INTERVAL", EDIT_INTERVAL, maximum=None, unit="seconds"
+    )
+    reset_percent = env_number(
+        "RESET_PERCENT", RESET_CHANCE * 100, maximum=100, unit="percent"
+    )
     Bot(store, edit_interval, reset_percent / 100).run(token)
 
 
-def env_number(name: str, default: float, maximum: float | None) -> float:
+def env_number(name: str, default: float, maximum: float | None, unit: str) -> float:
     """Reads a finite number from the environment, from 0 up to maximum.
 
     A missing or empty setting gives the default.
@@ -184,7 +188,7 @@ def env_number(name: str, default: float, maximum: float | None) -> float:
     try:
         value = float(raw)
     except ValueError:
-        raise SystemExit(f"{name} must be a number.") from None
+        raise SystemExit(f"{name} must be a number of {unit}.") from None
     if (
         not math.isfinite(value)
         or value < 0
