@@ -33,7 +33,7 @@ MAX_LOG_FILE_BACKUP_COUNT = 1000
 RESET_MESSAGE_LIFETIME_SECONDS = 5.0
 # Default seconds before an overtake ping is deleted. The ping
 # notification is still delivered; only the message goes away.
-OVERTAKE_MESSAGE_LIFETIME_SECONDS = 10.0
+OVERTAKE_MESSAGE_LIFETIME_SECONDS = 2.0
 COLOR = discord.Color.gold()
 
 
