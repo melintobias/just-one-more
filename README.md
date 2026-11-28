@@ -42,7 +42,7 @@ Settings, read from the environment or `.env`:
 - `DISCORD_TOKEN`: the bot token. Required.
 - `DATABASE_PATH`: the SQLite file. Defaults to `just-one-more.sqlite3`, or `/data/just-one-more.sqlite3` in Docker.
 - `EDIT_INTERVAL`: minimum seconds between leaderboard updates. Defaults to `1`.
-- `RESET_PERCENT`: chance, in percent from 0 to 100, that a press resets the player to 0. Defaults to `1`. Decimals such as `0.5` work. The game message footer shows the current value.
+- `RESET_PERCENT`: chance, in percent from 0 to 100, that a press resets the player to 0. Defaults to `1`. Decimals such as `0.5` work. Players are never told about this chance.
 
 Slash commands sync globally on startup, so `/setup` can take a few minutes to appear the first time.
 

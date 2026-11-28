@@ -5,7 +5,6 @@ import logging
 import math
 import os
 import time
-from decimal import Decimal
 
 import discord
 from discord import app_commands
@@ -26,22 +25,12 @@ RESET_PERCENT = RESET_CHANCE * 100
 COLOR = discord.Color.gold()
 
 
-def format_percent(percent: float) -> str:
-    """Plain decimal with no trailing zeros, never scientific notation."""
-    text = format(Decimal(repr(percent)).normalize(), "f")
-    return f"{text}%"
-
-
-def build_embeds(
-    store: Store, guild_id: int, reset_percent: float = RESET_PERCENT
-) -> list[discord.Embed]:
+def build_embeds(store: Store, guild_id: int) -> list[discord.Embed]:
     pages = leaderboard.render(store.ranking(guild_id))
     embeds = [discord.Embed(description=page, color=COLOR) for page in pages]
     embeds[0].title = "🎲 Just one more"
-    percent = format_percent(reset_percent)
-    embeds[-1].set_footer(
-        text=f"Press for +1. But {percent} of presses reset you to 0."
-    )
+    # Players aren't told about resets; the footer only mentions the +1.
+    embeds[-1].set_footer(text="Press for +1.")
     return embeds
 
 
@@ -81,8 +70,8 @@ class Bot(discord.Client):
 
     async def setup_hook(self) -> None:
         self.register_view()
-        # Redraw posted game messages so they match the current settings,
-        # such as a changed RESET_PERCENT.
+        # Redraw posted game messages so they match the current version,
+        # such as footers from older releases that mentioned resets.
         self.refresh_all()
         await self.tree.sync()
 
@@ -121,7 +110,7 @@ class Bot(discord.Client):
         self.schedule_refresh(guild_id)
 
     def embeds(self, guild_id: int) -> list[discord.Embed]:
-        return build_embeds(self.store, guild_id, self.reset_percent)
+        return build_embeds(self.store, guild_id)
 
     def schedule_refresh(self, guild_id: int) -> None:
         """Updates the game message soon, folding rapid presses into one edit."""

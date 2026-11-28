@@ -3,9 +3,8 @@ import time
 from unittest.mock import MagicMock
 
 import discord
-import pytest
 
-from just_one_more.bot import Bot, build_embeds, format_percent
+from just_one_more.bot import Bot, build_embeds
 from just_one_more.store import Store
 
 
@@ -44,17 +43,15 @@ def test_rapid_presses_are_grouped_into_one_edit():
     assert edits == [1]
 
 
-def test_footer_shows_the_reset_chance():
-    footer = build_embeds(Store(), 1, reset_percent=0.5)[-1].footer.text
-    assert footer == "Press for +1. But 0.5% of presses reset you to 0."
-
-
-@pytest.mark.parametrize(
-    "percent, text",
-    [(1.0, "1%"), (0.5, "0.5%"), (7, "7%"), (100, "100%"), (0.00001, "0.00001%")],
-)
-def test_percent_is_plain_decimal(percent, text):
-    assert format_percent(percent) == text
+def test_game_message_does_not_mention_resets():
+    embeds = build_embeds(Store(), 1)
+    text = " ".join(
+        str(part).lower()
+        for embed in embeds
+        for part in (embed.title, embed.description, embed.footer.text)
+    )
+    assert embeds[-1].footer.text == "Press for +1."
+    assert "reset" not in text and "%" not in text
 
 
 def test_startup_redraws_every_game_message():
