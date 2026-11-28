@@ -310,7 +310,6 @@ def main() -> None:
     token = os.environ.get("DISCORD_BOT_TOKEN")
     if not token:
         raise SystemExit("Set DISCORD_BOT_TOKEN in the environment or a .env file.")
-    store = Store(os.environ.get("DATABASE_FILE", "just-one-more.sqlite3"))
     leaderboard_update_seconds = env_number(
         "LEADERBOARD_UPDATE_SECONDS",
         LEADERBOARD_UPDATE_SECONDS,
@@ -332,6 +331,9 @@ def main() -> None:
     # Only the game's own logs; discord.py stays at INFO.
     logging.getLogger("just_one_more").setLevel(log_level)
     setup_log_file()
+    # Opened last, so a bad setting can't leave it half set up, and its
+    # startup is logged to LOG_FILE.
+    store = Store(os.environ.get("DATABASE_FILE", "just-one-more.sqlite3"))
     bot = Bot(
         store,
         leaderboard_update_seconds,
