@@ -5,6 +5,8 @@ import pytest
 from just_one_more.bot import setup_log_file
 from just_one_more.logfile import open_log_file
 
+MB = 1024 * 1024
+
 
 @pytest.fixture
 def root_handlers():
@@ -24,7 +26,7 @@ def write(handler, name, message, level=logging.INFO):
 
 def test_writes_formatted_lines_and_creates_the_folder(tmp_path):
     path = tmp_path / "logs" / "nested" / "bot.log"
-    handler = open_log_file(str(path), 10, 5)
+    handler = open_log_file(str(path), MB, 5)
     write(handler, "just_one_more.bot", "pressed, 0 -> 1 ✓")
     handler.close()
     text = path.read_text(encoding="utf-8")
@@ -34,7 +36,7 @@ def test_writes_formatted_lines_and_creates_the_folder(tmp_path):
 def test_appends_across_restarts(tmp_path):
     path = tmp_path / "bot.log"
     for message in ("first run", "second run"):
-        handler = open_log_file(str(path), 10, 5)
+        handler = open_log_file(str(path), MB, 5)
         write(handler, "x", message)
         handler.close()
     assert path.read_text().count("run") == 2
@@ -42,7 +44,7 @@ def test_appends_across_restarts(tmp_path):
 
 def test_rotates_by_size_and_keeps_backups(tmp_path):
     path = tmp_path / "bot.log"
-    handler = open_log_file(str(path), 0.001, 2)  # about 1 KB
+    handler = open_log_file(str(path), 1024, 2)
     for i in range(100):
         write(handler, "x", f"line {i} " + "x" * 50)
     handler.close()
@@ -56,14 +58,14 @@ def test_rotates_by_size_and_keeps_backups(tmp_path):
 
 def test_folder_as_path_fails_clearly(tmp_path):
     with pytest.raises(SystemExit, match="is a folder"):
-        open_log_file(str(tmp_path), 10, 5)
+        open_log_file(str(tmp_path), MB, 5)
 
 
 def test_unwritable_path_fails_clearly(tmp_path):
     blocker = tmp_path / "file"
     blocker.write_text("")
     with pytest.raises(SystemExit, match="Can't open LOG_FILE"):
-        open_log_file(str(blocker / "bot.log"), 10, 5)
+        open_log_file(str(blocker / "bot.log"), MB, 5)
 
 
 def test_off_by_default(monkeypatch, root_handlers):
@@ -107,3 +109,11 @@ def test_no_rotation_allows_zero_backups(monkeypatch, tmp_path, root_handlers):
     monkeypatch.setenv("LOG_FILE_MAX_MEGABYTES", "0")
     monkeypatch.setenv("LOG_FILE_BACKUP_COUNT", "0")
     setup_log_file()
+
+
+def test_tiny_size_still_rotates(monkeypatch, tmp_path, root_handlers):
+    monkeypatch.setenv("LOG_FILE", str(tmp_path / "bot.log"))
+    monkeypatch.setenv("LOG_FILE_MAX_MEGABYTES", "0.0000001")
+    setup_log_file()
+    handler = root_handlers.handlers[-1]
+    assert handler.maxBytes == 1

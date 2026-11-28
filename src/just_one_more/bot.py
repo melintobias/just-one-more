@@ -375,13 +375,16 @@ def setup_log_file() -> None:
     )
     if not backup_count.is_integer():
         raise SystemExit("LOG_FILE_BACKUP_COUNT must be a whole number.")
-    if max_megabytes and not backup_count:
+    # Round up, so a tiny non-zero size still rotates instead of
+    # becoming 0, which turns rotation off.
+    max_bytes = math.ceil(max_megabytes * 1024 * 1024)
+    if max_bytes and not backup_count:
         # Python never rotates a file that has no backups, so it would
         # grow forever while looking size-limited.
         raise SystemExit(
             "LOG_FILE_BACKUP_COUNT must be at least 1, or set"
             " LOG_FILE_MAX_MEGABYTES to 0 to turn rotation off."
         )
-    handler = open_log_file(path, max_megabytes, int(backup_count))
+    handler = open_log_file(path, max_bytes, int(backup_count))
     # On the root logger, so the file gets the game's and discord.py's logs.
     logging.getLogger().addHandler(handler)
