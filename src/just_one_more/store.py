@@ -83,6 +83,10 @@ class Store:
         ).fetchone()
         return GameMessage(*row) if row else None
 
+    def game_guilds(self) -> list[int]:
+        """Every server that has a game message."""
+        return [row[0] for row in self._db.execute("SELECT guild_id FROM games")]
+
     def set_game_message(self, guild_id: int, channel_id: int, message_id: int) -> None:
         with self._db:
             self._db.execute(

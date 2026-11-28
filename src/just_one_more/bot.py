@@ -81,7 +81,14 @@ class Bot(discord.Client):
 
     async def setup_hook(self) -> None:
         self.register_view()
+        # Redraw posted game messages so they match the current settings,
+        # such as a changed RESET_PERCENT.
+        self.refresh_all()
         await self.tree.sync()
+
+    def refresh_all(self) -> None:
+        for guild_id in self.store.game_guilds():
+            self.schedule_refresh(guild_id)
 
     def register_view(self) -> None:
         # The view must be created inside the running event loop, or

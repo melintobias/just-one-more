@@ -55,3 +55,14 @@ def test_footer_shows_the_reset_chance():
 )
 def test_percent_is_plain_decimal(percent, text):
     assert format_percent(percent) == text
+
+
+def test_startup_redraws_every_game_message():
+    store = Store()
+    store.set_game_message(1, 100, 200)
+    store.set_game_message(2, 101, 201)
+    bot = Bot(store)
+    scheduled = []
+    bot.schedule_refresh = scheduled.append
+    bot.refresh_all()
+    assert sorted(scheduled) == [1, 2]

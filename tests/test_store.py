@@ -43,3 +43,11 @@ def test_scores_survive_reopening(tmp_path):
     store.set_score(1, 10, 4)
     store.close()
     assert Store(path).score(1, 10) == 4
+
+
+def test_game_guilds_lists_servers_with_a_game_message():
+    store = Store()
+    store.set_game_message(1, 100, 200)
+    store.set_game_message(2, 101, 201)
+    store.set_score(3, 10, 1)
+    assert sorted(store.game_guilds()) == [1, 2]
