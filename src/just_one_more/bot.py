@@ -1,0 +1,155 @@
+"""The Discord bot: /setup posts the game message, the button plays."""
+
+import asyncio
+import logging
+import os
+import time
+
+import discord
+from discord import app_commands
+from dotenv import load_dotenv
+
+from just_one_more import leaderboard
+from just_one_more.game import press
+from just_one_more.store import Store
+
+log = logging.getLogger(__name__)
+
+PRESS_ID = "just-one-more:press"
+# Minimum seconds between edits of a server's game message, to stay
+# clear of Discord's rate limits when players press quickly.
+EDIT_INTERVAL = 3.0
+COLOR = discord.Color.gold()
+
+
+def build_embeds(store: Store, guild_id: int) -> list[discord.Embed]:
+    pages = leaderboard.render(store.ranking(guild_id))
+    embeds = [discord.Embed(description=page, color=COLOR) for page in pages]
+    embeds[0].title = "🎲 Just one more"
+    embeds[-1].set_footer(text="Press for +1. But 1% of presses reset you to 0.")
+    return embeds
+
+
+class PressView(discord.ui.View):
+    def __init__(self) -> None:
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Just one more",
+        emoji="🎲",
+        style=discord.ButtonStyle.green,
+        custom_id=PRESS_ID,
+    )
+    async def press_button(
+        self, interaction: discord.Interaction, _button: discord.ui.Button
+    ) -> None:
+        client = interaction.client
+        assert isinstance(client, Bot)
+        await client.on_press(interaction)
+
+
+class Bot(discord.Client):
+    def __init__(self, store: Store) -> None:
+        super().__init__(intents=discord.Intents.default())
+        self.store = store
+        self.tree = app_commands.CommandTree(self)
+        self.view = PressView()
+        self._pending: dict[int, asyncio.Task] = {}
+        self._last_edit: dict[int, float] = {}
+        self.tree.add_command(setup_command)
+
+    async def setup_hook(self) -> None:
+        # Registers the button handler so game messages posted before a
+        # restart keep working.
+        self.add_view(self.view)
+        await self.tree.sync()
+
+    async def on_press(self, interaction: discord.Interaction) -> None:
+        guild_id = interaction.guild_id
+        if guild_id is None:
+            return
+        user = interaction.user
+        result = press(self.store, guild_id, user.id)
+
+        if result.was_reset:
+            text = "💥 Unlucky! You were reset to **0**."
+        else:
+            text = f"+1! Your score is now **{result.score}**."
+        await interaction.response.send_message(text, ephemeral=True)
+
+        if result.overtook is not None and interaction.channel is not None:
+            await interaction.channel.send(
+                f"<@{result.overtook}>, {user.mention} just overtook you"
+                f" with **{result.score}**! 👑",
+                allowed_mentions=discord.AllowedMentions(
+                    users=[discord.Object(result.overtook)]
+                ),
+            )
+
+        self.schedule_refresh(guild_id)
+
+    def schedule_refresh(self, guild_id: int) -> None:
+        """Updates the game message soon, folding rapid presses into one edit."""
+        if guild_id not in self._pending:
+            self._pending[guild_id] = asyncio.create_task(self._refresh(guild_id))
+
+    async def _refresh(self, guild_id: int) -> None:
+        wait = self._last_edit.get(guild_id, 0.0) + EDIT_INTERVAL - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        # Presses from here on schedule a new edit.
+        del self._pending[guild_id]
+        self._last_edit[guild_id] = time.monotonic()
+
+        game = self.store.game_message(guild_id)
+        if game is None:
+            return
+        message = self.get_partial_messageable(game.channel_id).get_partial_message(
+            game.message_id
+        )
+        try:
+            await message.edit(
+                embeds=build_embeds(self.store, guild_id), view=self.view
+            )
+        except discord.HTTPException:
+            log.exception("Could not update the game message in guild %s", guild_id)
+
+
+@app_commands.command(
+    name="setup", description="Post the game message in this channel."
+)
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+async def setup_command(interaction: discord.Interaction) -> None:
+    client = interaction.client
+    assert isinstance(client, Bot)
+    guild_id = interaction.guild_id
+    channel = interaction.channel
+    assert guild_id is not None and isinstance(channel, discord.abc.Messageable)
+
+    try:
+        message = await channel.send(
+            embeds=build_embeds(client.store, guild_id), view=client.view
+        )
+    except discord.Forbidden:
+        await interaction.response.send_message(
+            "I can't send messages here. Give me permission to send messages"
+            " and embed links in this channel.",
+            ephemeral=True,
+        )
+        return
+
+    client.store.set_game_message(guild_id, message.channel.id, message.id)
+    await interaction.response.send_message(
+        "Game posted. Scores carry over from any earlier game message.",
+        ephemeral=True,
+    )
+
+
+def main() -> None:
+    load_dotenv()
+    token = os.environ.get("DISCORD_TOKEN")
+    if not token:
+        raise SystemExit("Set DISCORD_TOKEN in the environment or a .env file.")
+    store = Store(os.environ.get("DATABASE_PATH", "just-one-more.sqlite3"))
+    Bot(store).run(token)
