@@ -5,6 +5,7 @@ import logging
 import math
 import os
 import time
+from decimal import Decimal
 
 import discord
 from discord import app_commands
@@ -21,16 +22,23 @@ PRESS_ID = "just-one-more:press"
 # Discord allows about 5 message edits per 5 seconds per channel; going
 # faster makes discord.py queue the edits instead.
 EDIT_INTERVAL = 1.0
+RESET_PERCENT = RESET_CHANCE * 100
 COLOR = discord.Color.gold()
 
 
+def format_percent(percent: float) -> str:
+    """Plain decimal with no trailing zeros, never scientific notation."""
+    text = format(Decimal(repr(percent)).normalize(), "f")
+    return f"{text}%"
+
+
 def build_embeds(
-    store: Store, guild_id: int, reset_chance: float = RESET_CHANCE
+    store: Store, guild_id: int, reset_percent: float = RESET_PERCENT
 ) -> list[discord.Embed]:
     pages = leaderboard.render(store.ranking(guild_id))
     embeds = [discord.Embed(description=page, color=COLOR) for page in pages]
     embeds[0].title = "🎲 Just one more"
-    percent = f"{reset_chance * 100:g}%"
+    percent = format_percent(reset_percent)
     embeds[-1].set_footer(
         text=f"Press for +1. But {percent} of presses reset you to 0."
     )
@@ -60,12 +68,12 @@ class Bot(discord.Client):
         self,
         store: Store,
         edit_interval: float = EDIT_INTERVAL,
-        reset_chance: float = RESET_CHANCE,
+        reset_percent: float = RESET_PERCENT,
     ) -> None:
         super().__init__(intents=discord.Intents.default())
         self.store = store
         self.edit_interval = edit_interval
-        self.reset_chance = reset_chance
+        self.reset_percent = reset_percent
         self.tree = app_commands.CommandTree(self)
         self._pending: dict[int, asyncio.Task] = {}
         self._last_edit: dict[int, float] = {}
@@ -87,7 +95,9 @@ class Bot(discord.Client):
         if guild_id is None:
             return
         user = interaction.user
-        result = press(self.store, guild_id, user.id, reset_chance=self.reset_chance)
+        result = press(
+            self.store, guild_id, user.id, reset_chance=self.reset_percent / 100
+        )
 
         # Acknowledge the press without a reply; the leaderboard shows the result.
         await interaction.response.defer()
@@ -104,7 +114,7 @@ class Bot(discord.Client):
         self.schedule_refresh(guild_id)
 
     def embeds(self, guild_id: int) -> list[discord.Embed]:
-        return build_embeds(self.store, guild_id, self.reset_chance)
+        return build_embeds(self.store, guild_id, self.reset_percent)
 
     def schedule_refresh(self, guild_id: int) -> None:
         """Updates the game message soon, folding rapid presses into one edit."""
@@ -172,9 +182,9 @@ def main() -> None:
         "EDIT_INTERVAL", EDIT_INTERVAL, maximum=None, unit="seconds"
     )
     reset_percent = env_number(
-        "RESET_PERCENT", RESET_CHANCE * 100, maximum=100, unit="percent"
+        "RESET_PERCENT", RESET_PERCENT, maximum=100, unit="percent"
     )
-    Bot(store, edit_interval, reset_percent / 100).run(token)
+    Bot(store, edit_interval, reset_percent).run(token)
 
 
 def env_number(name: str, default: float, maximum: float | None, unit: str) -> float:
