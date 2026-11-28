@@ -1,4 +1,5 @@
 import logging
+from logging.handlers import RotatingFileHandler
 
 import pytest
 
@@ -75,11 +76,12 @@ def test_off_by_default(monkeypatch, root_handlers):
     assert root_handlers.handlers == before
 
 
-def test_gets_game_and_discord_logs(monkeypatch, tmp_path, root_handlers):
+def test_gets_game_and_discord_logs(monkeypatch, tmp_path, root_handlers, caplog):
     path = tmp_path / "bot.log"
     monkeypatch.setenv("LOG_FILE", str(path))
     setup_log_file()
-    logging.getLogger("just_one_more").setLevel("DEBUG")
+    # caplog puts the level back after the test.
+    caplog.set_level("DEBUG", logger="just_one_more")
     logging.getLogger("just_one_more.bot").debug("game event")
     logging.getLogger("discord.client").warning("discord event")
     text = path.read_text()
@@ -110,6 +112,11 @@ def test_no_rotation_allows_zero_backups(monkeypatch, tmp_path, root_handlers):
     monkeypatch.setenv("LOG_FILE_MAX_MEGABYTES", "0")
     monkeypatch.setenv("LOG_FILE_BACKUP_COUNT", "0")
     setup_log_file()
+    handler = root_handlers.handlers[-1]
+    assert isinstance(handler, RotatingFileHandler)
+    assert handler.maxBytes == 0
+    logging.getLogger("discord.client").warning("written")
+    assert "written" in (tmp_path / "bot.log").read_text()
 
 
 def test_tiny_size_still_rotates(monkeypatch, tmp_path, root_handlers):
