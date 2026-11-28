@@ -8,24 +8,25 @@ import random
 RESET_MESSAGES = [
     "hmm.. that's weird",
     "no one said this was going to be easy",
-    "the database corrupted",
+    "database corrupted",
     "did you hear that?",
     "something slipped",
     "oops",
+    "shit, my bad",
     "that wasn't supposed to happen",
     "the dice had other plans",
-    "error 0: everything is fine",
     "just one more, they said",
     "where did it all go?",
     "have you tried turning it off and on again?",
     "a cosmic ray flipped a bit",
-    "it's not a bug, it's a feature",
+    "it's not a bug. it's a feature",
     "the numbers got tired",
     "you blinked",
     "gravity happens",
     "back to where it all began",
     "we don't talk about what just happened",
-    "the intern pressed the wrong button",
+    "i forgot",
+    "i forgor"
 ]
 
 
