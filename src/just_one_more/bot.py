@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 
 from just_one_more import leaderboard
 from just_one_more.game import RESET_CHANCE, press
+from just_one_more.messages import reset_message
 from just_one_more.store import Store
 
 log = logging.getLogger(__name__)
@@ -95,8 +96,11 @@ class Bot(discord.Client):
             self.store, guild_id, user.id, reset_chance=self.reset_percent / 100
         )
 
-        # Acknowledge the press without a reply; the leaderboard shows the result.
-        await interaction.response.defer()
+        if result.was_reset:
+            await interaction.response.send_message(reset_message(), ephemeral=True)
+        else:
+            # Acknowledge the press without a reply; the leaderboard shows it.
+            await interaction.response.defer()
 
         if result.overtook is not None and interaction.channel is not None:
             await interaction.channel.send(

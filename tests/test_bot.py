@@ -1,10 +1,13 @@
 import asyncio
+import random
 import time
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import discord
 
+import just_one_more.bot as bot_module
 from just_one_more.bot import Bot, build_embeds
+from just_one_more.messages import RESET_MESSAGES
 from just_one_more.store import Store
 
 
@@ -63,3 +66,38 @@ def test_startup_redraws_every_game_message():
     bot.schedule_refresh = scheduled.append
     bot.refresh_all()
     assert sorted(scheduled) == [1, 2]
+
+
+def _press_with(monkeypatch, roll):
+    bot = Bot(Store())
+    bot.schedule_refresh = lambda guild_id: None
+    interaction = MagicMock(spec=discord.Interaction)
+    interaction.guild_id = 1
+    interaction.user.id = 10
+    interaction.response.send_message = AsyncMock()
+    interaction.response.defer = AsyncMock()
+
+    rng = random.Random()
+    rng.random = lambda: roll
+    real_press = bot_module.press
+    monkeypatch.setattr(
+        bot_module,
+        "press",
+        lambda *args, **kwargs: real_press(*args, rng=rng, **kwargs),
+    )
+    asyncio.run(bot.on_press(interaction))
+    return interaction.response
+
+
+def test_reset_sends_a_private_cryptic_message(monkeypatch):
+    response = _press_with(monkeypatch, 0.0)
+    message = response.send_message.call_args
+    assert message.args[0] in RESET_MESSAGES
+    assert message.kwargs == {"ephemeral": True}
+    response.defer.assert_not_called()
+
+
+def test_normal_press_sends_no_message(monkeypatch):
+    response = _press_with(monkeypatch, 0.5)
+    response.send_message.assert_not_called()
+    response.defer.assert_called_once()

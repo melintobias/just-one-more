@@ -7,7 +7,7 @@ The leaderboard shows every player's **current** score, not their best. If someo
 ## How it plays
 
 - A member with **Manage Server** runs `/setup` in a channel. The bot posts the game message there, with the leaderboard and the **Just one more** button.
-- Each press has a 99% chance of +1 and a 1% chance of a reset to 0. Set `RESET_PERCENT` to change the reset chance. The bot sends no reply; the leaderboard shows the result.
+- Each press has a 99% chance of +1 and a 1% chance of a reset to 0. Set `RESET_PERCENT` to change the reset chance. The bot sends no reply to a +1; the leaderboard shows it. On a reset, the player privately gets a random cryptic message (see `src/just_one_more/messages.py`) instead of being told what happened.
 - The game message updates at most once per second by default, so fast presses are grouped into one update. Set `EDIT_INTERVAL` (seconds) to change this. Discord allows about 5 edits per 5 seconds per channel, so values below 1 make edits queue up rather than arrive faster.
 - When a press puts a player strictly above the current leader, the bot posts in the channel and pings the old leader. If the leader resets themselves, nobody beat them, so the bot sends no ping.
 - When two players have the same score, the one who reached it first ranks higher.
