@@ -1,10 +1,11 @@
-"""The game rules: one press is +1, except 1% of presses reset you to 0."""
+"""The game rules: one press is +1, except some presses (1% by default) reset you to 0."""
 
 import random
 from dataclasses import dataclass
 
 from just_one_more.store import Store
 
+# Default chance that a press resets the player to 0.
 RESET_CHANCE = 0.01
 
 
@@ -21,11 +22,12 @@ def press(
     guild_id: int,
     user_id: int,
     rng: random.Random | None = None,
+    reset_chance: float = RESET_CHANCE,
 ) -> PressResult:
     roll = (rng or random).random()
     before = store.leader(guild_id)
 
-    was_reset = roll < RESET_CHANCE
+    was_reset = roll < reset_chance
     score = 0 if was_reset else store.score(guild_id, user_id) + 1
     store.set_score(guild_id, user_id, score)
 

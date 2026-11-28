@@ -7,7 +7,7 @@ The leaderboard shows every player's **current** score, not their best. If someo
 ## How it plays
 
 - A member with **Manage Server** runs `/setup` in a channel. The bot posts the game message there, with the leaderboard and the **Just one more** button.
-- Each press has a 99% chance of +1 and a 1% chance of a reset to 0. The bot sends no reply; the leaderboard shows the result.
+- Each press has a 99% chance of +1 and a 1% chance of a reset to 0. Set `RESET_PERCENT` to change the reset chance. The bot sends no reply; the leaderboard shows the result.
 - The game message updates at most once per second by default, so fast presses are grouped into one update. Set `EDIT_INTERVAL` (seconds) to change this. Discord allows about 5 edits per 5 seconds per channel, so values below 1 make edits queue up rather than arrive faster.
 - When a press puts a player strictly above the current leader, the bot posts in the channel and pings the old leader. If the leader resets themselves, nobody beat them, so the bot sends no ping.
 - When two players have the same score, the one who reached it first ranks higher.
@@ -42,6 +42,7 @@ Settings, read from the environment or `.env`:
 - `DISCORD_TOKEN`: the bot token. Required.
 - `DATABASE_PATH`: the SQLite file. Defaults to `just-one-more.sqlite3`, or `/data/just-one-more.sqlite3` in Docker.
 - `EDIT_INTERVAL`: minimum seconds between leaderboard updates. Defaults to `1`.
+- `RESET_PERCENT`: chance, in percent from 0 to 100, that a press resets the player to 0. Defaults to `1`. Decimals such as `0.5` work. The game message footer shows the current value.
 
 Slash commands sync globally on startup, so `/setup` can take a few minutes to appear the first time.
 

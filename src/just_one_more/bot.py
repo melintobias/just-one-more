@@ -10,7 +10,7 @@ from discord import app_commands
 from dotenv import load_dotenv
 
 from just_one_more import leaderboard
-from just_one_more.game import press
+from just_one_more.game import RESET_CHANCE, press
 from just_one_more.store import Store
 
 log = logging.getLogger(__name__)
@@ -23,11 +23,16 @@ EDIT_INTERVAL = 1.0
 COLOR = discord.Color.gold()
 
 
-def build_embeds(store: Store, guild_id: int) -> list[discord.Embed]:
+def build_embeds(
+    store: Store, guild_id: int, reset_chance: float = RESET_CHANCE
+) -> list[discord.Embed]:
     pages = leaderboard.render(store.ranking(guild_id))
     embeds = [discord.Embed(description=page, color=COLOR) for page in pages]
     embeds[0].title = "🎲 Just one more"
-    embeds[-1].set_footer(text="Press for +1. But 1% of presses reset you to 0.")
+    percent = f"{reset_chance * 100:g}%"
+    embeds[-1].set_footer(
+        text=f"Press for +1. But {percent} of presses reset you to 0."
+    )
     return embeds
 
 
@@ -50,10 +55,16 @@ class PressView(discord.ui.View):
 
 
 class Bot(discord.Client):
-    def __init__(self, store: Store, edit_interval: float = EDIT_INTERVAL) -> None:
+    def __init__(
+        self,
+        store: Store,
+        edit_interval: float = EDIT_INTERVAL,
+        reset_chance: float = RESET_CHANCE,
+    ) -> None:
         super().__init__(intents=discord.Intents.default())
         self.store = store
         self.edit_interval = edit_interval
+        self.reset_chance = reset_chance
         self.tree = app_commands.CommandTree(self)
         self._pending: dict[int, asyncio.Task] = {}
         self._last_edit: dict[int, float] = {}
@@ -75,7 +86,7 @@ class Bot(discord.Client):
         if guild_id is None:
             return
         user = interaction.user
-        result = press(self.store, guild_id, user.id)
+        result = press(self.store, guild_id, user.id, reset_chance=self.reset_chance)
 
         # Acknowledge the press without a reply; the leaderboard shows the result.
         await interaction.response.defer()
@@ -90,6 +101,9 @@ class Bot(discord.Client):
             )
 
         self.schedule_refresh(guild_id)
+
+    def embeds(self, guild_id: int) -> list[discord.Embed]:
+        return build_embeds(self.store, guild_id, self.reset_chance)
 
     def schedule_refresh(self, guild_id: int) -> None:
         """Updates the game message soon, folding rapid presses into one edit."""
@@ -113,9 +127,7 @@ class Bot(discord.Client):
             game.message_id
         )
         try:
-            await message.edit(
-                embeds=build_embeds(self.store, guild_id), view=self.view
-            )
+            await message.edit(embeds=self.embeds(guild_id), view=self.view)
         except discord.HTTPException:
             log.exception("Could not update the game message in guild %s", guild_id)
 
@@ -133,9 +145,7 @@ async def setup_command(interaction: discord.Interaction) -> None:
     assert guild_id is not None and isinstance(channel, discord.abc.Messageable)
 
     try:
-        message = await channel.send(
-            embeds=build_embeds(client.store, guild_id), view=client.view
-        )
+        message = await channel.send(embeds=client.embeds(guild_id), view=client.view)
     except discord.Forbidden:
         await interaction.response.send_message(
             "I can't send messages here. Give me permission to send messages"
@@ -157,10 +167,21 @@ def main() -> None:
     if not token:
         raise SystemExit("Set DISCORD_TOKEN in the environment or a .env file.")
     store = Store(os.environ.get("DATABASE_PATH", "just-one-more.sqlite3"))
+    edit_interval = env_number("EDIT_INTERVAL", EDIT_INTERVAL, maximum=None)
+    reset_percent = env_number("RESET_PERCENT", RESET_CHANCE * 100, maximum=100)
+    Bot(store, edit_interval, reset_percent / 100).run(token)
+
+
+def env_number(name: str, default: float, maximum: float | None) -> float:
+    """Reads a number from the environment, from 0 up to maximum."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
     try:
-        edit_interval = float(os.environ.get("EDIT_INTERVAL", EDIT_INTERVAL))
+        value = float(raw)
     except ValueError:
-        raise SystemExit("EDIT_INTERVAL must be a number of seconds.") from None
-    if edit_interval < 0:
-        raise SystemExit("EDIT_INTERVAL can't be negative.")
-    Bot(store, edit_interval).run(token)
+        raise SystemExit(f"{name} must be a number.") from None
+    if not 0 <= value <= (maximum if maximum is not None else float("inf")):
+        limit = f"between 0 and {maximum:g}" if maximum is not None else "0 or more"
+        raise SystemExit(f"{name} must be {limit}.")
+    return value

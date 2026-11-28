@@ -69,3 +69,8 @@ def test_new_player_tying_a_zero_leader_does_not_overtake():
     store = Store()
     press(store, 1, 10, RESET)
     assert press(store, 1, 20, RESET).overtook is None
+
+
+def test_reset_chance_can_be_changed():
+    assert press(Store(), 1, 10, FixedRoll(0.4), reset_chance=0.5).was_reset
+    assert not press(Store(), 1, 10, FixedRoll(0.0), reset_chance=0).was_reset

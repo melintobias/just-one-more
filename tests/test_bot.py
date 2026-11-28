@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 import discord
 
-from just_one_more.bot import Bot
+from just_one_more.bot import Bot, build_embeds
 from just_one_more.store import Store
 
 
@@ -41,3 +41,8 @@ def test_rapid_presses_are_grouped_into_one_edit():
 
     asyncio.run(press_five_times())
     assert edits == [1]
+
+
+def test_footer_shows_the_reset_chance():
+    footer = build_embeds(Store(), 1, reset_chance=0.005)[-1].footer.text
+    assert footer == "Press for +1. But 0.5% of presses reset you to 0."
