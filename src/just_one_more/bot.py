@@ -72,7 +72,15 @@ class Bot(discord.Client):
         # Redraw posted game messages so they match the current version,
         # such as removing footers from older releases.
         self.refresh_all()
-        await self.tree.sync()
+        # Discord rate-limits command syncing after frequent restarts, so
+        # sync in the background instead of holding up the connection.
+        self._sync_task = asyncio.create_task(self.sync_commands())
+
+    async def sync_commands(self) -> None:
+        try:
+            await self.tree.sync()
+        except discord.HTTPException:
+            log.exception("Could not sync slash commands")
 
     def refresh_all(self) -> None:
         for guild_id in self.store.game_guilds():
