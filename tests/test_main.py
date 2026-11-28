@@ -3,7 +3,9 @@ import logging
 import just_one_more.bot as bot_module
 
 
-def test_main_prints_the_games_logs(monkeypatch, tmp_path):
+def test_main_prints_the_games_logs(monkeypatch, tmp_path, request):
+    game_logger = logging.getLogger("just_one_more")
+    request.addfinalizer(lambda level=game_logger.level: game_logger.setLevel(level))
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
     monkeypatch.setenv("DATABASE_FILE", str(tmp_path / "db.sqlite3"))
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
