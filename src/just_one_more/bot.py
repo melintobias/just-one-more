@@ -297,7 +297,9 @@ def main() -> None:
         raise SystemExit("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL.")
     # Only the game's own logs; discord.py stays at INFO.
     logging.getLogger("just_one_more").setLevel(log_level)
-    Bot(store, edit_interval, reset_percent, reset_message_seconds).run(token)
+    bot = Bot(store, edit_interval, reset_percent, reset_message_seconds)
+    # root_logger=True prints the game's logs too, not only discord.py's.
+    bot.run(token, root_logger=True)
 
 
 def env_number(name: str, default: float, maximum: float | None, unit: str) -> float:
