@@ -140,5 +140,20 @@ def test_refresh_waits_for_the_update_interval_each_time():
         return start
 
     start = asyncio.run(refresh_twice())
-    assert edit_times[0] - start >= 0.1
-    assert edit_times[1] - edit_times[0] >= 0.1
+    assert 0.1 <= edit_times[0] - start < 0.5
+    assert 0.1 <= edit_times[1] - edit_times[0] < 0.5
+
+
+def test_first_refresh_does_not_wait():
+    bot = Bot(Store(), leaderboard_update_seconds=0.5)
+    bot.store.set_game_message(1, 100, 200)
+    fake_game_message(bot)
+
+    async def refresh():
+        bot.register_view()
+        start = time.monotonic()
+        bot.schedule_refresh(1)
+        await bot._pending[1]
+        return time.monotonic() - start
+
+    assert asyncio.run(refresh()) < 0.25

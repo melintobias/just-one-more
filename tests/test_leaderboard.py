@@ -74,3 +74,14 @@ def test_hidden_count_goes_on_the_last_page(monkeypatch):
     assert len(pages) == 3
     assert pages[2].endswith("…and 1 more players")
     assert "more players" not in pages[1]
+
+
+def test_lines_that_exactly_fill_a_later_page_share_it(monkeypatch):
+    # The crowned first line is the longest, so it can't share a page
+    # with the next line, but lines 2 and 3 exactly fill page 2.
+    assert cost(1, PLAYERS[0]) > cost(3, PLAYERS[2])
+    monkeypatch.setattr(
+        leaderboard, "DESCRIPTION_LIMIT", cost(2, PLAYERS[1]) + cost(3, PLAYERS[2])
+    )
+    pages = render(PLAYERS)
+    assert [page.count("<@") for page in pages] == [1, 2]

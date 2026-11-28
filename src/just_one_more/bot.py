@@ -71,7 +71,9 @@ class Bot(discord.Client):
         reset_message_lifetime_seconds: float = RESET_MESSAGE_LIFETIME_SECONDS,
         overtake_message_lifetime_seconds: float = OVERTAKE_MESSAGE_LIFETIME_SECONDS,
     ) -> None:
-        super().__init__(intents=discord.Intents.default())
+        # discord.py treats intents=None as the defaults too, so mutmut's
+        # None mutant here can't change behavior.
+        super().__init__(intents=discord.Intents.default())  # pragma: no mutate
         self.store = store
         self.leaderboard_update_seconds = leaderboard_update_seconds
         self.reset_chance_percent = reset_chance_percent
@@ -220,14 +222,13 @@ class Bot(discord.Client):
         self._pending[guild_id] = asyncio.create_task(self._refresh(guild_id))
 
     async def _refresh(self, guild_id: int) -> None:
-        wait = (
-            self._last_edit.get(guild_id, 0.0)
-            + self.leaderboard_update_seconds
-            - time.monotonic()
-        )
-        if wait > 0:
-            log.debug("Guild %s: waiting %.2fs before updating", guild_id, wait)
-            await asyncio.sleep(wait)
+        last_edit = self._last_edit.get(guild_id)
+        if last_edit is not None:
+            next_edit = last_edit + self.leaderboard_update_seconds
+            wait = max(0.0, next_edit - time.monotonic())
+            if wait:
+                log.debug("Guild %s: waiting %.2fs before updating", guild_id, wait)
+                await asyncio.sleep(wait)
         # Presses from here on schedule a new edit.
         del self._pending[guild_id]
         self._last_edit[guild_id] = time.monotonic()
