@@ -23,6 +23,8 @@ PRESS_ID = "just-one-more:press"
 # faster makes discord.py queue the edits instead.
 EDIT_INTERVAL = 1.0
 RESET_PERCENT = RESET_CHANCE * 100
+# Default seconds before a private reset message disappears.
+RESET_MESSAGE_SECONDS = 5.0
 COLOR = discord.Color.gold()
 
 
@@ -57,11 +59,13 @@ class Bot(discord.Client):
         store: Store,
         edit_interval: float = EDIT_INTERVAL,
         reset_percent: float = RESET_PERCENT,
+        reset_message_seconds: float = RESET_MESSAGE_SECONDS,
     ) -> None:
         super().__init__(intents=discord.Intents.default())
         self.store = store
         self.edit_interval = edit_interval
         self.reset_percent = reset_percent
+        self.reset_message_seconds = reset_message_seconds
         self.tree = app_commands.CommandTree(self)
         self._pending: dict[int, asyncio.Task] = {}
         self._last_edit: dict[int, float] = {}
@@ -127,7 +131,9 @@ class Bot(discord.Client):
                 result.previous,
                 message,
             )
-            await interaction.response.send_message(message, ephemeral=True)
+            await interaction.response.send_message(
+                message, ephemeral=True, delete_after=self.reset_message_seconds
+            )
         else:
             log.debug(
                 "Guild %s: %s (%s) pressed, %d -> %d",
@@ -283,12 +289,15 @@ def main() -> None:
     reset_percent = env_number(
         "RESET_PERCENT", RESET_PERCENT, maximum=100, unit="percent"
     )
+    reset_message_seconds = env_number(
+        "RESET_MESSAGE_SECONDS", RESET_MESSAGE_SECONDS, maximum=None, unit="seconds"
+    )
     log_level = os.environ.get("LOG_LEVEL", "").strip().upper() or "DEBUG"
     if log_level not in logging.getLevelNamesMapping():
         raise SystemExit("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL.")
     # Only the game's own logs; discord.py stays at INFO.
     logging.getLogger("just_one_more").setLevel(log_level)
-    Bot(store, edit_interval, reset_percent).run(token)
+    Bot(store, edit_interval, reset_percent, reset_message_seconds).run(token)
 
 
 def env_number(name: str, default: float, maximum: float | None, unit: str) -> float:

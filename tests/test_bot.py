@@ -94,7 +94,7 @@ def test_reset_sends_a_private_cryptic_message(monkeypatch):
     response = _press_with(monkeypatch, 0.0)
     message = response.send_message.call_args
     assert message.args[0] in RESET_MESSAGES
-    assert message.kwargs == {"ephemeral": True}
+    assert message.kwargs == {"ephemeral": True, "delete_after": 5.0}
     response.defer.assert_not_called()
 
 

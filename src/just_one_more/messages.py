@@ -26,7 +26,7 @@ RESET_MESSAGES = [
     "back to where it all began",
     "we don't talk about what just happened",
     "i forgot",
-    "i forgor"
+    "i forgor",
 ]
 
 
