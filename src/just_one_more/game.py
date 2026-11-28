@@ -11,6 +11,7 @@ RESET_CHANCE = 0.01
 
 @dataclass(frozen=True)
 class PressResult:
+    previous: int
     score: int
     was_reset: bool
     # The previous leader, when this press took first place from them.
@@ -28,7 +29,8 @@ def press(
     before = store.leader(guild_id)
 
     was_reset = roll < reset_chance
-    score = 0 if was_reset else store.score(guild_id, user_id) + 1
+    previous = store.score(guild_id, user_id)
+    score = 0 if was_reset else previous + 1
     store.set_score(guild_id, user_id, score)
 
     after = store.leader(guild_id)
@@ -40,4 +42,4 @@ def press(
         and after.user_id == user_id
     ):
         overtook = before.user_id
-    return PressResult(score, was_reset, overtook)
+    return PressResult(previous, score, was_reset, overtook)
