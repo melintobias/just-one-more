@@ -1,4 +1,5 @@
 import logging
+import re
 from logging.handlers import RotatingFileHandler
 
 import pytest
@@ -134,3 +135,22 @@ def test_error_without_a_reason_code_still_explains(monkeypatch, tmp_path):
     monkeypatch.setattr("just_one_more.logfile.RotatingFileHandler", fail)
     with pytest.raises(SystemExit, match="disk went away"):
         open_log_file(str(tmp_path / "bot.log"), MB, 5)
+
+
+def test_file_is_utf8_with_second_precision_timestamps(tmp_path):
+    path = tmp_path / "bot.log"
+    handler = open_log_file(str(path), MB, 5)
+    assert handler.encoding == "utf-8"
+    write(handler, "x", "hello")
+    handler.close()
+    line = path.read_text(encoding="utf-8")
+    assert re.match(r"^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] \[INFO    \] x: hello$", line)
+
+
+def test_rotation_settings_reach_the_handler(monkeypatch, tmp_path, root_handlers):
+    monkeypatch.setenv("LOG_FILE", str(tmp_path / "bot.log"))
+    monkeypatch.setenv("LOG_FILE_MAX_MEGABYTES", "2")
+    monkeypatch.setenv("LOG_FILE_BACKUP_COUNT", "3")
+    setup_log_file()
+    handler = root_handlers.handlers[-1]
+    assert (handler.maxBytes, handler.backupCount) == (2 * 1024 * 1024, 3)
