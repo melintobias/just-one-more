@@ -1,7 +1,7 @@
 [project]
 name = "just-one-more"
 version = "0.1.0"
-description = "A Discord button game: press for +1, but 1% of presses reset you to 0."
+description = "A Discord button game: press for +1, but some presses (1% by default) reset you to 0."
 requires-python = ">=3.12"
 dependencies = [
     "discord-py>=2.7.1",
