@@ -53,16 +53,20 @@ class Bot(discord.Client):
         super().__init__(intents=discord.Intents.default())
         self.store = store
         self.tree = app_commands.CommandTree(self)
-        self.view = PressView()
         self._pending: dict[int, asyncio.Task] = {}
         self._last_edit: dict[int, float] = {}
         self.tree.add_command(setup_command)
 
     async def setup_hook(self) -> None:
-        # Registers the button handler so game messages posted before a
-        # restart keep working.
-        self.add_view(self.view)
+        self.register_view()
         await self.tree.sync()
+
+    def register_view(self) -> None:
+        # The view must be created inside the running event loop, or
+        # discord.py silently ignores its button presses. Registering it
+        # also keeps game messages posted before a restart working.
+        self.view = PressView()
+        self.add_view(self.view)
 
     async def on_press(self, interaction: discord.Interaction) -> None:
         guild_id = interaction.guild_id
