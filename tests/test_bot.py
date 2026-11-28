@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 
 import just_one_more.bot as bot_module
+from just_one_more import game
 from just_one_more.bot import Bot, build_embeds
 from just_one_more.messages import RESET_MESSAGES
 from just_one_more.store import Store
@@ -79,7 +80,7 @@ def _press_with(monkeypatch, roll):
 
     rng = random.Random()
     rng.random = lambda: roll
-    real_press = bot_module.press
+    real_press = game.press
     monkeypatch.setattr(
         bot_module,
         "press",
@@ -101,3 +102,12 @@ def test_normal_press_sends_no_message(monkeypatch):
     response = _press_with(monkeypatch, 0.5)
     response.send_message.assert_not_called()
     response.defer.assert_called_once()
+
+
+def test_presses_and_resets_are_logged(monkeypatch, caplog):
+    caplog.set_level("DEBUG", logger="just_one_more")
+    _press_with(monkeypatch, 0.5)
+    _press_with(monkeypatch, 0.0)
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("pressed, 0 -> 1" in m for m in messages)
+    assert any("reset from 0 to 0" in m for m in messages)

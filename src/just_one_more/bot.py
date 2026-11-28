@@ -68,6 +68,11 @@ class Bot(discord.Client):
         self.tree.add_command(setup_command)
 
     async def setup_hook(self) -> None:
+        log.info(
+            "Starting: edit interval %ss, reset chance %s%%",
+            self.edit_interval,
+            self.reset_percent,
+        )
         self.register_view()
         # Redraw posted game messages so they match the current version,
         # such as removing footers from older releases.
@@ -77,13 +82,21 @@ class Bot(discord.Client):
         self._sync_task = asyncio.create_task(self.sync_commands())
 
     async def sync_commands(self) -> None:
+        log.debug("Syncing slash commands")
         try:
-            await self.tree.sync()
+            commands = await self.tree.sync()
         except discord.HTTPException:
             log.exception("Could not sync slash commands")
+            return
+        log.info("Synced slash commands: %s", ", ".join(c.name for c in commands))
+
+    async def on_ready(self) -> None:
+        log.info("Connected as %s to %d servers", self.user, len(self.guilds))
 
     def refresh_all(self) -> None:
-        for guild_id in self.store.game_guilds():
+        guilds = self.store.game_guilds()
+        log.debug("Redrawing %d game messages", len(guilds))
+        for guild_id in guilds:
             self.schedule_refresh(guild_id)
 
     def register_view(self) -> None:
@@ -92,46 +105,103 @@ class Bot(discord.Client):
         # also keeps game messages posted before a restart working.
         self.view = PressView()
         self.add_view(self.view)
+        log.debug("Registered the press button")
 
     async def on_press(self, interaction: discord.Interaction) -> None:
         guild_id = interaction.guild_id
-        if guild_id is None:
-            return
         user = interaction.user
+        if guild_id is None:
+            log.debug("Ignored a press outside a server by %s (%s)", user, user.id)
+            return
         result = press(
             self.store, guild_id, user.id, reset_chance=self.reset_percent / 100
         )
 
         if result.was_reset:
-            await interaction.response.send_message(reset_message(), ephemeral=True)
+            message = reset_message()
+            log.debug(
+                "Guild %s: %s (%s) reset from %d to 0, told %r",
+                guild_id,
+                user,
+                user.id,
+                result.previous,
+                message,
+            )
+            await interaction.response.send_message(message, ephemeral=True)
         else:
+            log.debug(
+                "Guild %s: %s (%s) pressed, %d -> %d",
+                guild_id,
+                user,
+                user.id,
+                result.previous,
+                result.score,
+            )
             # Acknowledge the press without a reply; the leaderboard shows it.
             await interaction.response.defer()
 
-        if result.overtook is not None and interaction.channel is not None:
-            await interaction.channel.send(
-                f"<@{result.overtook}>, {user.mention} just overtook you"
-                f" with **{result.score}**! 👑",
-                allowed_mentions=discord.AllowedMentions(
-                    users=[discord.Object(result.overtook)]
-                ),
+        if result.overtook is not None:
+            log.debug(
+                "Guild %s: %s (%s) overtook %s with %d",
+                guild_id,
+                user,
+                user.id,
+                result.overtook,
+                result.score,
             )
+            await self.ping_overtaken(interaction, result.overtook, result.score)
 
         self.schedule_refresh(guild_id)
+
+    async def ping_overtaken(
+        self, interaction: discord.Interaction, overtaken: int, score: int
+    ) -> None:
+        channel = interaction.channel
+        if channel is None:
+            log.debug(
+                "Guild %s: no channel to ping %s in", interaction.guild_id, overtaken
+            )
+            return
+        try:
+            await channel.send(
+                f"<@{overtaken}>, {interaction.user.mention} just overtook you"
+                f" with **{score}**! 👑",
+                allowed_mentions=discord.AllowedMentions(
+                    users=[discord.Object(overtaken)]
+                ),
+            )
+        except discord.HTTPException:
+            log.exception(
+                "Guild %s: could not ping %s in channel %s",
+                interaction.guild_id,
+                overtaken,
+                channel.id,
+            )
+            return
+        log.debug(
+            "Guild %s: pinged %s in channel %s",
+            interaction.guild_id,
+            overtaken,
+            channel.id,
+        )
 
     def embeds(self, guild_id: int) -> list[discord.Embed]:
         return build_embeds(self.store, guild_id)
 
     def schedule_refresh(self, guild_id: int) -> None:
         """Updates the game message soon, folding rapid presses into one edit."""
-        if guild_id not in self._pending:
-            self._pending[guild_id] = asyncio.create_task(self._refresh(guild_id))
+        if guild_id in self._pending:
+            log.debug("Guild %s: leaderboard update already pending", guild_id)
+            return
+        log.debug("Guild %s: leaderboard update scheduled", guild_id)
+        self._pending[guild_id] = asyncio.create_task(self._refresh(guild_id))
 
     async def _refresh(self, guild_id: int) -> None:
         wait = (
             self._last_edit.get(guild_id, 0.0) + self.edit_interval - time.monotonic()
         )
         if wait > 0:
+            log.debug("Guild %s: waiting %.2fs before updating", guild_id, wait)
             await asyncio.sleep(wait)
         # Presses from here on schedule a new edit.
         del self._pending[guild_id]
@@ -139,6 +209,7 @@ class Bot(discord.Client):
 
         game = self.store.game_message(guild_id)
         if game is None:
+            log.debug("Guild %s: no game message to update", guild_id)
             return
         message = self.get_partial_messageable(game.channel_id).get_partial_message(
             game.message_id
@@ -147,6 +218,13 @@ class Bot(discord.Client):
             await message.edit(embeds=self.embeds(guild_id), view=self.view)
         except discord.HTTPException:
             log.exception("Could not update the game message in guild %s", guild_id)
+            return
+        log.debug(
+            "Guild %s: updated game message %s in channel %s",
+            guild_id,
+            game.message_id,
+            game.channel_id,
+        )
 
 
 @app_commands.command(
@@ -164,6 +242,13 @@ async def setup_command(interaction: discord.Interaction) -> None:
     try:
         message = await channel.send(embeds=client.embeds(guild_id), view=client.view)
     except discord.Forbidden:
+        log.warning(
+            "Guild %s: /setup by %s (%s) failed, no permission in channel %s",
+            guild_id,
+            interaction.user,
+            interaction.user.id,
+            channel.id,
+        )
         await interaction.response.send_message(
             "I can't send messages here. Give me permission to send messages"
             " and embed links in this channel.",
@@ -172,6 +257,14 @@ async def setup_command(interaction: discord.Interaction) -> None:
         return
 
     client.store.set_game_message(guild_id, message.channel.id, message.id)
+    log.info(
+        "Guild %s: %s (%s) posted game message %s in channel %s",
+        guild_id,
+        interaction.user,
+        interaction.user.id,
+        message.id,
+        message.channel.id,
+    )
     await interaction.response.send_message(
         "Game posted. Scores carry over from any earlier game message.",
         ephemeral=True,
@@ -190,6 +283,11 @@ def main() -> None:
     reset_percent = env_number(
         "RESET_PERCENT", RESET_PERCENT, maximum=100, unit="percent"
     )
+    log_level = os.environ.get("LOG_LEVEL", "").strip().upper() or "DEBUG"
+    if log_level not in logging.getLevelNamesMapping():
+        raise SystemExit("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL.")
+    # Only the game's own logs; discord.py stays at INFO.
+    logging.getLogger("just_one_more").setLevel(log_level)
     Bot(store, edit_interval, reset_percent).run(token)
 
 
