@@ -1,4 +1,5 @@
 import asyncio
+import time
 from unittest.mock import MagicMock
 
 import discord
@@ -19,3 +20,24 @@ def test_button_presses_are_dispatched():
         task.cancel()
 
     asyncio.run(dispatch())
+
+
+def test_rapid_presses_are_grouped_into_one_edit():
+    bot = Bot(Store(), edit_interval=0.05)
+    edits = []
+    refresh = bot._refresh
+
+    async def counting_refresh(guild_id):
+        await refresh(guild_id)  # no game message yet, so nothing is sent
+        edits.append(guild_id)
+
+    bot._refresh = counting_refresh
+
+    async def press_five_times():
+        bot._last_edit[1] = time.monotonic()
+        for _ in range(5):
+            bot.schedule_refresh(1)
+        await asyncio.sleep(0.1)
+
+    asyncio.run(press_five_times())
+    assert edits == [1]

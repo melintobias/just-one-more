@@ -8,7 +8,7 @@ The leaderboard shows every player's **current** score, not their best. If someo
 
 - A member with **Manage Server** runs `/setup` in a channel. The bot posts the game message there, with the leaderboard and the **Just one more** button.
 - Each press has a 99% chance of +1 and a 1% chance of a reset to 0. The bot sends no reply; the leaderboard shows the result.
-- The game message updates at most once every 3 seconds, so fast presses are grouped into one update.
+- The game message updates at most once per second by default, so fast presses are grouped into one update. Set `EDIT_INTERVAL` (seconds) to change this. Discord allows about 5 edits per 5 seconds per channel, so values below 1 make edits queue up rather than arrive faster.
 - When a press puts a player strictly above the current leader, the bot posts in the channel and pings the old leader. If the leader resets themselves, nobody beat them, so the bot sends no ping.
 - When two players have the same score, the one who reached it first ranks higher.
 - Each server has its own scores. Running `/setup` again moves the game to a new message and keeps the scores.
@@ -37,7 +37,13 @@ docker run -d --name just-one-more -e DISCORD_TOKEN=your-token \
   -v just-one-more-data:/data just-one-more
 ```
 
-Scores are stored in SQLite at `DATABASE_PATH` (default `just-one-more.sqlite3`, or `/data/just-one-more.sqlite3` in Docker). Slash commands sync globally on startup, so `/setup` can take a few minutes to appear the first time.
+Settings, read from the environment or `.env`:
+
+- `DISCORD_TOKEN`: the bot token. Required.
+- `DATABASE_PATH`: the SQLite file. Defaults to `just-one-more.sqlite3`, or `/data/just-one-more.sqlite3` in Docker.
+- `EDIT_INTERVAL`: minimum seconds between leaderboard updates. Defaults to `1`.
+
+Slash commands sync globally on startup, so `/setup` can take a few minutes to appear the first time.
 
 ## Limits
 

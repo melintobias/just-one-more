@@ -16,9 +16,10 @@ from just_one_more.store import Store
 log = logging.getLogger(__name__)
 
 PRESS_ID = "just-one-more:press"
-# Minimum seconds between edits of a server's game message, to stay
-# clear of Discord's rate limits when players press quickly.
-EDIT_INTERVAL = 3.0
+# Default minimum seconds between edits of a server's game message.
+# Discord allows about 5 message edits per 5 seconds per channel; going
+# faster makes discord.py queue the edits instead.
+EDIT_INTERVAL = 1.0
 COLOR = discord.Color.gold()
 
 
@@ -49,9 +50,10 @@ class PressView(discord.ui.View):
 
 
 class Bot(discord.Client):
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, edit_interval: float = EDIT_INTERVAL) -> None:
         super().__init__(intents=discord.Intents.default())
         self.store = store
+        self.edit_interval = edit_interval
         self.tree = app_commands.CommandTree(self)
         self._pending: dict[int, asyncio.Task] = {}
         self._last_edit: dict[int, float] = {}
@@ -95,7 +97,9 @@ class Bot(discord.Client):
             self._pending[guild_id] = asyncio.create_task(self._refresh(guild_id))
 
     async def _refresh(self, guild_id: int) -> None:
-        wait = self._last_edit.get(guild_id, 0.0) + EDIT_INTERVAL - time.monotonic()
+        wait = (
+            self._last_edit.get(guild_id, 0.0) + self.edit_interval - time.monotonic()
+        )
         if wait > 0:
             await asyncio.sleep(wait)
         # Presses from here on schedule a new edit.
@@ -153,4 +157,10 @@ def main() -> None:
     if not token:
         raise SystemExit("Set DISCORD_TOKEN in the environment or a .env file.")
     store = Store(os.environ.get("DATABASE_PATH", "just-one-more.sqlite3"))
-    Bot(store).run(token)
+    try:
+        edit_interval = float(os.environ.get("EDIT_INTERVAL", EDIT_INTERVAL))
+    except ValueError:
+        raise SystemExit("EDIT_INTERVAL must be a number of seconds.") from None
+    if edit_interval < 0:
+        raise SystemExit("EDIT_INTERVAL can't be negative.")
+    Bot(store, edit_interval).run(token)
