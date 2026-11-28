@@ -149,3 +149,37 @@ def test_first_refresh_does_not_wait():
         return time.monotonic() - start
 
     assert asyncio.run(refresh()) < 0.25
+
+
+def edit_limit_error():
+    response = MagicMock(status=429, reason="Too Many Requests")
+    return discord.HTTPException(
+        response,
+        {
+            "code": bot_module.OLD_MESSAGE_EDIT_LIMIT,
+            "message": "Maximum number of edits to messages older than 1 hour reached.",
+        },
+    )
+
+
+def test_refresh_reposts_the_game_message_when_the_edit_limit_is_reached():
+    bot = Bot(Store())
+    bot.store.set_score(1, 10, 4)
+    bot.store.set_game_message(1, 100, 200)
+    channel, old = fake_game_message(bot)
+    old.edit.side_effect = edit_limit_error()
+    old.delete = AsyncMock()
+    channel.send = AsyncMock(return_value=SimpleNamespace(id=300))
+
+    async def refresh():
+        bot.register_view()
+        bot.schedule_refresh(1)
+        await bot._pending[1]
+
+    asyncio.run(refresh())
+    sent = channel.send.call_args.kwargs
+    assert [e.to_dict() for e in sent["embeds"]] == [e.to_dict() for e in bot.embeds(1)]
+    assert sent["view"] is bot.view
+    old.delete.assert_awaited_once()
+    game = bot.store.game_message(1)
+    assert (game.channel_id, game.message_id) == (100, 300)

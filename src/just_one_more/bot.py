@@ -26,7 +26,7 @@ from just_one_more.game import (
 )
 from just_one_more.logfile import open_log_file
 from just_one_more.messages import reset_message
-from just_one_more.store import Store
+from just_one_more.store import GameMessage, Store
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +56,9 @@ OVERTAKE_MESSAGE_LIFETIME_SECONDS = 5.0
 # deleted, so the channel only holds the game.
 USER_MESSAGE_LIFETIME_SECONDS = 5.0
 COLOR = discord.Color.gold()
+# Discord error code for "Maximum number of edits to messages older than
+# 1 hour reached". The game message is then reposted instead of edited.
+OLD_MESSAGE_EDIT_LIMIT = 30046
 
 
 def build_embeds(store: Store, guild_id: int) -> list[discord.Embed]:
@@ -512,7 +515,10 @@ class Bot(discord.Client):
         )
         try:
             await message.edit(embeds=self.embeds(guild_id), view=self.view)
-        except discord.HTTPException:
+        except discord.HTTPException as error:
+            if error.code == OLD_MESSAGE_EDIT_LIMIT:
+                await self._repost(guild_id, game)
+                return
             log.exception("Could not update the game message in guild %s", guild_id)
             return
         log.debug(
@@ -521,6 +527,34 @@ class Bot(discord.Client):
             game.message_id,
             game.channel_id,
         )
+
+    async def _repost(self, guild_id: int, game: GameMessage) -> None:
+        """Replaces a game message that Discord no longer lets the bot edit."""
+        channel = self.get_partial_messageable(game.channel_id)
+        try:
+            message = await channel.send(embeds=self.embeds(guild_id), view=self.view)
+        except discord.HTTPException:
+            log.exception("Could not repost the game message in guild %s", guild_id)
+            return
+        self.store.set_game_message(guild_id, game.channel_id, message.id)
+        log.info(
+            "Guild %s: edit limit reached, reposted game message %s as %s"
+            " in channel %s",
+            guild_id,
+            game.message_id,
+            message.id,
+            game.channel_id,
+        )
+        try:
+            await channel.get_partial_message(game.message_id).delete()
+        except discord.NotFound:
+            pass
+        except discord.HTTPException:
+            log.exception(
+                "Guild %s: could not delete old game message %s",
+                guild_id,
+                game.message_id,
+            )
 
 
 @app_commands.command(
