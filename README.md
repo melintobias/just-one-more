@@ -1,60 +1,53 @@
 # Just one more
 
-A Discord bot for a game that never ends. Press the button to add 1 to your score. But 1% of presses reset you to 0.
-
-The leaderboard shows every player's **current** score, not their best. If someone overtakes the top player, the bot pings the player who lost first place.
+A Discord bot for a game that never ends. Each press of the button adds 1 to your score, but 1% of presses (`RESET_CHANCE_PERCENT`) reset you to 0. The leaderboard shows **current** scores, not best ones.
 
 ## How it plays
 
-- A member with **Manage Server** runs `/setup` in a channel. The bot posts the game message there, with the leaderboard and the **Just one more** button.
-- Each press has a 99% chance of +1 and a 1% chance of a reset to 0. Set `RESET_CHANCE_PERCENT` to change the reset chance. The bot sends no reply to a +1; the leaderboard shows it. On a reset, the player privately gets a random cryptic message (see `src/just_one_more/messages.py`) instead of being told what happened.
-- The game message updates at most once per second by default, so fast presses are grouped into one update. Set `LEADERBOARD_UPDATE_SECONDS` (seconds) to change this. Discord allows about 5 edits per 5 seconds per channel, so values below 1 make edits queue up rather than arrive faster.
-- When a press puts a player strictly above the current leader, the bot posts in the channel and pings the old leader, then deletes the message after a few seconds (5 by default). The ping notification still arrives. If the leader resets themselves, nobody beat them, so the bot sends no ping.
-- When two players have the same score, the one who reached it first ranks higher.
-- Each server has its own scores. Running `/setup` again moves the game to a new message and keeps the scores.
+- A member with **Manage Server** runs `/setup` in a channel to post the game message: the leaderboard and the **Just one more** button. Each server has its own scores. Running `/setup` again moves the game to a new message and keeps them.
+- A +1 gets no reply; the leaderboard shows it. A reset gets a private, random cryptic message (from `src/just_one_more/messages.py`) instead of an explanation.
+- Ties go to whoever reached the score first.
+- When a press puts a player strictly above the leader, the bot pings the old leader in the channel and deletes the message after a few seconds (`OVERTAKE_MESSAGE_LIFETIME_SECONDS`, 5 by default). The notification still arrives. A leader who resets themselves gets no ping, since nobody beat them.
+- The game message updates at most once per second by default (`LEADERBOARD_UPDATE_SECONDS`), grouping fast presses. Discord allows about 5 edits per 5 seconds per channel, so values below 1 make edits queue up rather than arrive faster.
+- A message holds 6,000 characters of embeds, about 140 players. Larger servers show the top players and a count of the rest.
 
-## Create the Discord application
+## Set up
 
-1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and create an application.
-2. Under **Bot**, reset and copy the token. The bot needs no privileged intents.
-3. Under **OAuth2 → URL Generator**, select the `bot` and `applications.commands` scopes. Then select the **View Channels**, **Send Messages** and **Embed Links** permissions.
-4. Open the generated URL to invite the bot to your server.
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application. Under **Bot**, reset and copy the token. No privileged intents are needed.
+2. Under **OAuth2 → URL Generator**, select the `bot` and `applications.commands` scopes and the **View Channels**, **Send Messages** and **Embed Links** permissions. Open the generated URL to invite the bot.
+3. Run it with [uv](https://docs.astral.sh/uv/):
 
-## Run it
+   ```sh
+   echo 'DISCORD_BOT_TOKEN=your-token' > .env
+   uv run just-one-more
+   ```
 
-With [uv](https://docs.astral.sh/uv/):
+   Or with Docker:
 
-```sh
-echo 'DISCORD_BOT_TOKEN=your-token' > .env
-uv run just-one-more
-```
-
-With Docker:
-
-```sh
-docker build -t just-one-more .
-docker run -d --name just-one-more -e DISCORD_BOT_TOKEN=your-token \
-  -v just-one-more-data:/data just-one-more
-```
-
-Settings, read from the environment or `.env`:
-
-- `DISCORD_BOT_TOKEN`: the bot token. Required.
-- `DATABASE_FILE`: the SQLite file. Defaults to `just-one-more.sqlite3`, or `/data/just-one-more.sqlite3` in Docker.
-- `LEADERBOARD_UPDATE_SECONDS`: minimum seconds between leaderboard updates. Defaults to `1`.
-- `LOG_FILE`: also write logs to this file, such as `logs/just-one-more.log`. Off by default. The folder is created if needed, and the file gets the game's logs and discord.py's. In Docker, put it under `/data` so it survives restarts.
-- `LOG_FILE_MAX_MEGABYTES`: size at which the log file is rotated: it is renamed to `.1`, older copies shift up, and a new file starts. Defaults to `10`. `0` turns rotation off.
-- `LOG_FILE_BACKUP_COUNT`: how many rotated copies to keep, up to 1000. Defaults to `5`.
-- `LOG_LEVEL`: how much the game logs. Defaults to `DEBUG`, which logs every press, reset, overtake, ping, leaderboard update and `/setup`. Use `INFO` for startup and `/setup` only. discord.py's own logs stay at `INFO`.
-- `RESET_MESSAGE_LIFETIME_SECONDS`: seconds before the private reset message disappears. Defaults to `5`.
-- `OVERTAKE_MESSAGE_LIFETIME_SECONDS`: seconds before the overtake ping is deleted. Defaults to `5`. The old leader still gets the notification.
-- `RESET_CHANCE_PERCENT`: chance, in percent from 0 to 100, that a press resets the player to 0. Defaults to `1`. Decimals such as `0.5` work. Players are never told about this chance.
+   ```sh
+   docker build -t just-one-more .
+   docker run -d --name just-one-more -e DISCORD_BOT_TOKEN=your-token \
+     -v just-one-more-data:/data just-one-more
+   ```
 
 Slash commands sync globally on startup, so `/setup` can take a few minutes to appear the first time.
 
-## Limits
+## Settings
 
-A Discord message can hold 6,000 characters of embeds, which is room for about 140 players. On larger servers, the leaderboard shows the top players and a count of the rest.
+Set these in the environment or `.env`. Only `DISCORD_BOT_TOKEN` is required.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `DISCORD_BOT_TOKEN` | | The bot token. |
+| `DATABASE_FILE` | `just-one-more.sqlite3`, or `/data/just-one-more.sqlite3` in Docker | The SQLite file. |
+| `RESET_CHANCE_PERCENT` | `1` | Chance, in percent from 0 to 100, that a press resets to 0. Decimals such as `0.5` work. Players are never told it. |
+| `LEADERBOARD_UPDATE_SECONDS` | `1` | Minimum seconds between leaderboard updates. |
+| `RESET_MESSAGE_LIFETIME_SECONDS` | `5` | Seconds before the private reset message disappears. |
+| `OVERTAKE_MESSAGE_LIFETIME_SECONDS` | `5` | Seconds before the overtake ping is deleted. |
+| `LOG_LEVEL` | `DEBUG` | `DEBUG` logs every press, reset, overtake, ping, leaderboard update and `/setup`. `INFO` logs startup and `/setup` only. discord.py's own logs stay at `INFO`. |
+| `LOG_FILE` | Off | Also write the game's and discord.py's logs to this file, such as `logs/just-one-more.log`. The folder is created if needed. In Docker, put it under `/data` so it survives restarts. |
+| `LOG_FILE_MAX_MEGABYTES` | `10` | Size at which the log file rotates: it becomes `.1`, older copies shift up, and a new file starts. `0` turns rotation off. |
+| `LOG_FILE_BACKUP_COUNT` | `5` | Rotated copies to keep, up to 1000. |
 
 ## Develop
 
