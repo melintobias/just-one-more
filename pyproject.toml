@@ -32,3 +32,7 @@ do_not_mutate_patterns = [
     '^\s*"\s*(SELECT|INSERT|VALUES|ON CONFLICT|ORDER BY|score =|channel_id =)',
     '_db\.execute\("SELECT',
 ]
+
+[tool.pytest.ini_options]
+# Keep pytest out of mutmut's mutants/ copy of the project.
+testpaths = ["tests"]
