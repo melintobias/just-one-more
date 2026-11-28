@@ -17,6 +17,18 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "mutmut>=3.9.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+]
+
+[tool.mutmut]
+source_paths = ["src/just_one_more/"]
+pytest_add_cli_args_test_selection = ["tests/"]
+# Mutants on these lines can't change behavior, so they only add noise:
+# log calls (message text) and SQL strings (SQL ignores keyword case).
+do_not_mutate_patterns = [
+    '^\s*log\.(debug|info|warning|exception)\(',
+    '^\s*"\s*(SELECT|INSERT|VALUES|ON CONFLICT|ORDER BY|score =|channel_id =)',
+    '_db\.execute\("SELECT',
 ]

@@ -9,3 +9,4 @@ __pycache__/
 .ruff_cache/
 *.log
 *.log.[0-9]*
+mutants/
