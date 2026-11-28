@@ -9,6 +9,6 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --locked --no-dev
 
-ENV DATABASE_PATH=/data/just-one-more.sqlite3
+ENV DATABASE_FILE=/data/just-one-more.sqlite3
 VOLUME /data
 CMD ["uv", "run", "--no-dev", "just-one-more"]

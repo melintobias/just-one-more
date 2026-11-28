@@ -7,8 +7,8 @@ The leaderboard shows every player's **current** score, not their best. If someo
 ## How it plays
 
 - A member with **Manage Server** runs `/setup` in a channel. The bot posts the game message there, with the leaderboard and the **Just one more** button.
-- Each press has a 99% chance of +1 and a 1% chance of a reset to 0. Set `RESET_PERCENT` to change the reset chance. The bot sends no reply to a +1; the leaderboard shows it. On a reset, the player privately gets a random cryptic message (see `src/just_one_more/messages.py`) instead of being told what happened.
-- The game message updates at most once per second by default, so fast presses are grouped into one update. Set `EDIT_INTERVAL` (seconds) to change this. Discord allows about 5 edits per 5 seconds per channel, so values below 1 make edits queue up rather than arrive faster.
+- Each press has a 99% chance of +1 and a 1% chance of a reset to 0. Set `RESET_CHANCE_PERCENT` to change the reset chance. The bot sends no reply to a +1; the leaderboard shows it. On a reset, the player privately gets a random cryptic message (see `src/just_one_more/messages.py`) instead of being told what happened.
+- The game message updates at most once per second by default, so fast presses are grouped into one update. Set `LEADERBOARD_UPDATE_SECONDS` (seconds) to change this. Discord allows about 5 edits per 5 seconds per channel, so values below 1 make edits queue up rather than arrive faster.
 - When a press puts a player strictly above the current leader, the bot posts in the channel and pings the old leader. If the leader resets themselves, nobody beat them, so the bot sends no ping.
 - When two players have the same score, the one who reached it first ranks higher.
 - Each server has its own scores. Running `/setup` again moves the game to a new message and keeps the scores.
@@ -25,7 +25,7 @@ The leaderboard shows every player's **current** score, not their best. If someo
 With [uv](https://docs.astral.sh/uv/):
 
 ```sh
-echo 'DISCORD_TOKEN=your-token' > .env
+echo 'DISCORD_BOT_TOKEN=your-token' > .env
 uv run just-one-more
 ```
 
@@ -33,18 +33,18 @@ With Docker:
 
 ```sh
 docker build -t just-one-more .
-docker run -d --name just-one-more -e DISCORD_TOKEN=your-token \
+docker run -d --name just-one-more -e DISCORD_BOT_TOKEN=your-token \
   -v just-one-more-data:/data just-one-more
 ```
 
 Settings, read from the environment or `.env`:
 
-- `DISCORD_TOKEN`: the bot token. Required.
-- `DATABASE_PATH`: the SQLite file. Defaults to `just-one-more.sqlite3`, or `/data/just-one-more.sqlite3` in Docker.
-- `EDIT_INTERVAL`: minimum seconds between leaderboard updates. Defaults to `1`.
+- `DISCORD_BOT_TOKEN`: the bot token. Required.
+- `DATABASE_FILE`: the SQLite file. Defaults to `just-one-more.sqlite3`, or `/data/just-one-more.sqlite3` in Docker.
+- `LEADERBOARD_UPDATE_SECONDS`: minimum seconds between leaderboard updates. Defaults to `1`.
 - `LOG_LEVEL`: how much the game logs. Defaults to `DEBUG`, which logs every press, reset, overtake, ping, leaderboard update and `/setup`. Use `INFO` for startup and `/setup` only. discord.py's own logs stay at `INFO`.
-- `RESET_MESSAGE_SECONDS`: seconds before the private reset message disappears. Defaults to `5`.
-- `RESET_PERCENT`: chance, in percent from 0 to 100, that a press resets the player to 0. Defaults to `1`. Decimals such as `0.5` work. Players are never told about this chance.
+- `RESET_MESSAGE_LIFETIME_SECONDS`: seconds before the private reset message disappears. Defaults to `5`.
+- `RESET_CHANCE_PERCENT`: chance, in percent from 0 to 100, that a press resets the player to 0. Defaults to `1`. Decimals such as `0.5` work. Players are never told about this chance.
 
 Slash commands sync globally on startup, so `/setup` can take a few minutes to appear the first time.
 

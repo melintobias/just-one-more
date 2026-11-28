@@ -4,9 +4,11 @@ import just_one_more.bot as bot_module
 
 
 def test_main_prints_the_games_logs(monkeypatch, tmp_path):
-    monkeypatch.setenv("DISCORD_TOKEN", "token")
-    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "db.sqlite3"))
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setenv("DATABASE_FILE", str(tmp_path / "db.sqlite3"))
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    # Keep the developer's own .env out of the test.
+    monkeypatch.setattr(bot_module, "load_dotenv", lambda: None)
     calls = []
     monkeypatch.setattr(
         bot_module.Bot, "run", lambda self, token, **kwargs: calls.append(kwargs)

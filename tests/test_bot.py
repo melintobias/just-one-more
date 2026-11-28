@@ -27,7 +27,7 @@ def test_button_presses_are_dispatched():
 
 
 def test_rapid_presses_are_grouped_into_one_edit():
-    bot = Bot(Store(), edit_interval=0.05)
+    bot = Bot(Store(), leaderboard_update_seconds=0.05)
     edits = []
     refresh = bot._refresh
 

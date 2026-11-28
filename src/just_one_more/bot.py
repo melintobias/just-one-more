@@ -21,10 +21,10 @@ PRESS_ID = "just-one-more:press"
 # Default minimum seconds between edits of a server's game message.
 # Discord allows about 5 message edits per 5 seconds per channel; going
 # faster makes discord.py queue the edits instead.
-EDIT_INTERVAL = 1.0
-RESET_PERCENT = RESET_CHANCE * 100
+LEADERBOARD_UPDATE_SECONDS = 1.0
+RESET_CHANCE_PERCENT = RESET_CHANCE * 100
 # Default seconds before a private reset message disappears.
-RESET_MESSAGE_SECONDS = 5.0
+RESET_MESSAGE_LIFETIME_SECONDS = 5.0
 COLOR = discord.Color.gold()
 
 
@@ -57,15 +57,15 @@ class Bot(discord.Client):
     def __init__(
         self,
         store: Store,
-        edit_interval: float = EDIT_INTERVAL,
-        reset_percent: float = RESET_PERCENT,
-        reset_message_seconds: float = RESET_MESSAGE_SECONDS,
+        leaderboard_update_seconds: float = LEADERBOARD_UPDATE_SECONDS,
+        reset_chance_percent: float = RESET_CHANCE_PERCENT,
+        reset_message_lifetime_seconds: float = RESET_MESSAGE_LIFETIME_SECONDS,
     ) -> None:
         super().__init__(intents=discord.Intents.default())
         self.store = store
-        self.edit_interval = edit_interval
-        self.reset_percent = reset_percent
-        self.reset_message_seconds = reset_message_seconds
+        self.leaderboard_update_seconds = leaderboard_update_seconds
+        self.reset_chance_percent = reset_chance_percent
+        self.reset_message_lifetime_seconds = reset_message_lifetime_seconds
         self.tree = app_commands.CommandTree(self)
         self._pending: dict[int, asyncio.Task] = {}
         self._last_edit: dict[int, float] = {}
@@ -74,8 +74,8 @@ class Bot(discord.Client):
     async def setup_hook(self) -> None:
         log.info(
             "Starting: edit interval %ss, reset chance %s%%",
-            self.edit_interval,
-            self.reset_percent,
+            self.leaderboard_update_seconds,
+            self.reset_chance_percent,
         )
         self.register_view()
         # Redraw posted game messages so they match the current version,
@@ -118,7 +118,7 @@ class Bot(discord.Client):
             log.debug("Ignored a press outside a server by %s (%s)", user, user.id)
             return
         result = press(
-            self.store, guild_id, user.id, reset_chance=self.reset_percent / 100
+            self.store, guild_id, user.id, reset_chance=self.reset_chance_percent / 100
         )
 
         if result.was_reset:
@@ -132,7 +132,9 @@ class Bot(discord.Client):
                 message,
             )
             await interaction.response.send_message(
-                message, ephemeral=True, delete_after=self.reset_message_seconds
+                message,
+                ephemeral=True,
+                delete_after=self.reset_message_lifetime_seconds,
             )
         else:
             log.debug(
@@ -204,7 +206,9 @@ class Bot(discord.Client):
 
     async def _refresh(self, guild_id: int) -> None:
         wait = (
-            self._last_edit.get(guild_id, 0.0) + self.edit_interval - time.monotonic()
+            self._last_edit.get(guild_id, 0.0)
+            + self.leaderboard_update_seconds
+            - time.monotonic()
         )
         if wait > 0:
             log.debug("Guild %s: waiting %.2fs before updating", guild_id, wait)
@@ -277,27 +281,56 @@ async def setup_command(interaction: discord.Interaction) -> None:
     )
 
 
+# Old setting names, so a stale .env fails loudly instead of being ignored.
+RENAMED_SETTINGS = {
+    "DISCORD_TOKEN": "DISCORD_BOT_TOKEN",
+    "DATABASE_PATH": "DATABASE_FILE",
+    "EDIT_INTERVAL": "LEADERBOARD_UPDATE_SECONDS",
+    "RESET_PERCENT": "RESET_CHANCE_PERCENT",
+    "RESET_MESSAGE_SECONDS": "RESET_MESSAGE_LIFETIME_SECONDS",
+}
+
+
+def check_renamed_settings() -> None:
+    old = [name for name in RENAMED_SETTINGS if name in os.environ]
+    if old:
+        renames = ", ".join(f"{name} -> {RENAMED_SETTINGS[name]}" for name in old)
+        raise SystemExit(f"Rename these settings: {renames}")
+
+
 def main() -> None:
     load_dotenv()
-    token = os.environ.get("DISCORD_TOKEN")
+    check_renamed_settings()
+    token = os.environ.get("DISCORD_BOT_TOKEN")
     if not token:
-        raise SystemExit("Set DISCORD_TOKEN in the environment or a .env file.")
-    store = Store(os.environ.get("DATABASE_PATH", "just-one-more.sqlite3"))
-    edit_interval = env_number(
-        "EDIT_INTERVAL", EDIT_INTERVAL, maximum=None, unit="seconds"
+        raise SystemExit("Set DISCORD_BOT_TOKEN in the environment or a .env file.")
+    store = Store(os.environ.get("DATABASE_FILE", "just-one-more.sqlite3"))
+    leaderboard_update_seconds = env_number(
+        "LEADERBOARD_UPDATE_SECONDS",
+        LEADERBOARD_UPDATE_SECONDS,
+        maximum=None,
+        unit="seconds",
     )
-    reset_percent = env_number(
-        "RESET_PERCENT", RESET_PERCENT, maximum=100, unit="percent"
+    reset_chance_percent = env_number(
+        "RESET_CHANCE_PERCENT", RESET_CHANCE_PERCENT, maximum=100, unit="percent"
     )
-    reset_message_seconds = env_number(
-        "RESET_MESSAGE_SECONDS", RESET_MESSAGE_SECONDS, maximum=None, unit="seconds"
+    reset_message_lifetime_seconds = env_number(
+        "RESET_MESSAGE_LIFETIME_SECONDS",
+        RESET_MESSAGE_LIFETIME_SECONDS,
+        maximum=None,
+        unit="seconds",
     )
     log_level = os.environ.get("LOG_LEVEL", "").strip().upper() or "DEBUG"
     if log_level not in logging.getLevelNamesMapping():
         raise SystemExit("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL.")
     # Only the game's own logs; discord.py stays at INFO.
     logging.getLogger("just_one_more").setLevel(log_level)
-    bot = Bot(store, edit_interval, reset_percent, reset_message_seconds)
+    bot = Bot(
+        store,
+        leaderboard_update_seconds,
+        reset_chance_percent,
+        reset_message_lifetime_seconds,
+    )
     # root_logger=True prints the game's logs too, not only discord.py's.
     bot.run(token, root_logger=True)
 
