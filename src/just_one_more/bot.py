@@ -28,10 +28,7 @@ DICE_CHANCE_PERCENT = DICE_CHANCE * 100
 # Seconds a dice offer stays open. The button only works while the bot
 # runs, so offers made before a restart stop working.
 DICE_OFFER_SECONDS = 60.0
-DICE_OFFER = (
-    "🎲 The dice found you. Roll it to steal the score of whoever holds"
-    " that place on the leaderboard."
-)
+DICE_OFFER = "🎲 the dice found you"
 # Defaults for the optional LOG_FILE.
 LOG_FILE_MAX_MEGABYTES = 10.0
 LOG_FILE_BACKUP_COUNT = 5.0

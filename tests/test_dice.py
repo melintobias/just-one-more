@@ -288,7 +288,4 @@ def test_offer_expires_after_a_minute():
 
 
 def test_offer_explains_the_dice():
-    assert DICE_OFFER == (
-        "🎲 The dice found you. Roll it to steal the score of whoever holds"
-        " that place on the leaderboard."
-    )
+    assert DICE_OFFER == "🎲 the dice found you"
