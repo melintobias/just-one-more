@@ -62,3 +62,15 @@ A Discord message can hold 6,000 characters of embeds, which is room for about 1
 uv run pytest
 uv run ruff check
 ```
+
+### Mutation testing
+
+[mutmut](https://github.com/boxed/mutmut) makes small changes ("mutants") to the code, such as flipping `>` to `>=`, and checks that a test fails for each one. A mutant that survives points to behavior no test checks.
+
+```sh
+uv run mutmut run      # about 10 seconds; results go in mutants/
+uv run mutmut results  # lists surviving mutants
+uv run mutmut show <mutant-name>
+```
+
+Every mutant is currently killed. Log calls and SQL strings aren't mutated, because changing them can't change behavior; see `[tool.mutmut]` in `pyproject.toml`. If a new mutant survives, add a test that catches it. If it really can't change behavior, mark the line with `# pragma: no mutate` and a comment saying why.
