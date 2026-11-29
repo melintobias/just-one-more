@@ -147,6 +147,10 @@ def test_refresh_reposts_the_game_message_when_the_edit_limit_is_reached():
     sent = channel.send.call_args.kwargs
     assert [e.to_dict() for e in sent["embeds"]] == [e.to_dict() for e in bot.embeds(1)]
     assert sent["view"] is bot.view
+    channel.send.assert_awaited_once()
     old.delete.assert_awaited_once()
+    # The repost goes to the game's channel and deletes the old message.
+    assert {c.args for c in bot.get_partial_messageable.call_args_list} == {(100,)}
+    assert channel.get_partial_message.call_args_list[-1].args == (200,)
     game = bot.store.game_message(1)
     assert (game.channel_id, game.message_id) == (100, 300)
