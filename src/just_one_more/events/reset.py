@@ -1,9 +1,14 @@
-"""Cryptic private messages a player sees when their score resets.
+"""Reset: 1% of presses set the presser's score to 0.
 
-None of them say outright that the score went to 0.
+The presser gets a cryptic private message that never says outright
+that the score went to 0.
 """
 
-import random
+import logging
+
+from just_one_more.game import Chance, Event, PressContext
+
+log = logging.getLogger(__name__)
 
 RESET_MESSAGES = [
     "hmm.. that's weird",
@@ -30,5 +35,17 @@ RESET_MESSAGES = [
 ]
 
 
-def reset_message(rng: random.Random | None = None) -> str:
-    return (rng or random).choice(RESET_MESSAGES)
+async def run(ctx: PressContext) -> None:
+    message = ctx.rng.choice(RESET_MESSAGES)
+    log.debug(
+        "Guild %s: %s reset from %d to 0, told %r",
+        ctx.guild_id,
+        ctx.user_id,
+        ctx.score(),
+        message,
+    )
+    ctx.set_score(0)
+    await ctx.reply_privately(message, disappear=True)
+
+
+EVENT = Event(Chance("reset", 0.01), run)

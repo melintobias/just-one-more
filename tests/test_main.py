@@ -47,6 +47,10 @@ SETTINGS = [
     "RESET_MESSAGE_LIFETIME_SECONDS",
     "OVERTAKE_MESSAGE_LIFETIME_SECONDS",
     "DICE_CHANCE_PERCENT",
+    "PLUS_ONE_CHANCE_PERCENT",
+    "PIRATE_TOKEN_CHANCE_PERCENT",
+    "PIRATE_TOKEN_SECONDS",
+    "USER_MESSAGE_LIFETIME_SECONDS",
     "DATABASE_FILE",
     "LOG_LEVEL",
     "LOG_FILE",
@@ -58,8 +62,9 @@ class FakeBot:
 
     created: ClassVar[list["FakeBot"]] = []
 
-    def __init__(self, *args):
-        self.args = args
+    def __init__(self, store, **kwargs):
+        self.store = store
+        self.kwargs = kwargs
         FakeBot.created.append(self)
 
     def run(self, token, **kwargs):
@@ -90,10 +95,20 @@ def run_main(monkeypatch, tmp_path, request):
 
 def test_main_uses_the_defaults(run_main, tmp_path):
     bot = run_main()
-    store, *numbers = bot.args
-    assert numbers == [1.0, 1.0, 5.0, 5.0, 5.0, 2.0]
+    chances = bot.kwargs.pop("chances")
+    durations = bot.kwargs.pop("durations")
+    assert bot.kwargs == {
+        "leaderboard_update_seconds": 1.0,
+        "reset_message_lifetime_seconds": 5.0,
+        "overtake_message_lifetime_seconds": 5.0,
+        "user_message_lifetime_seconds": 5.0,
+    }
+    assert {c.name: v for c, v in chances.items()} == pytest.approx(
+        {"plus_one": 1.0, "reset": 0.01, "dice": 0.02, "pirate_token": 1 / 137}
+    )
+    assert {e.name: v for e, v in durations.items()} == {"pirate_token": 14.0}
     assert bot.token == "token"
-    store.set_score(1, 10, 1)
+    bot.store.set_score(1, 10, 1)
     assert (tmp_path / "just-one-more.sqlite3").exists()
 
 
@@ -105,11 +120,27 @@ def test_main_reads_every_setting(run_main, tmp_path):
         OVERTAKE_MESSAGE_LIFETIME_SECONDS="6",
         USER_MESSAGE_LIFETIME_SECONDS="8",
         DICE_CHANCE_PERCENT="3",
+        PLUS_ONE_CHANCE_PERCENT="50",
+        PIRATE_TOKEN_CHANCE_PERCENT="25",
+        PIRATE_TOKEN_SECONDS="20",
         DATABASE_FILE="custom.sqlite3",
         LOG_LEVEL="warning",
     )
-    _store, *numbers = bot.args
-    assert numbers == [2.0, 100.0, 4.0, 6.0, 8.0, 3.0]
+    chances = {c.name: v for c, v in bot.kwargs.pop("chances").items()}
+    durations = {e.name: v for e, v in bot.kwargs.pop("durations").items()}
+    assert chances == {
+        "plus_one": 0.5,
+        "reset": 1.0,
+        "dice": 0.03,
+        "pirate_token": 0.25,
+    }
+    assert durations == {"pirate_token": 20.0}
+    assert bot.kwargs == {
+        "leaderboard_update_seconds": 2.0,
+        "reset_message_lifetime_seconds": 4.0,
+        "overtake_message_lifetime_seconds": 6.0,
+        "user_message_lifetime_seconds": 8.0,
+    }
     assert (tmp_path / "custom.sqlite3").exists()
     assert logging.getLogger("just_one_more").level == logging.WARNING
 
@@ -140,6 +171,22 @@ def test_main_reads_every_setting(run_main, tmp_path):
         (
             {"DICE_CHANCE_PERCENT": "100.5"},
             "DICE_CHANCE_PERCENT must be between 0 and 100.",
+        ),
+        (
+            {"PIRATE_TOKEN_CHANCE_PERCENT": "101"},
+            "PIRATE_TOKEN_CHANCE_PERCENT must be between 0 and 100.",
+        ),
+        (
+            {"PLUS_ONE_CHANCE_PERCENT": "x"},
+            "PLUS_ONE_CHANCE_PERCENT must be a number of percent.",
+        ),
+        (
+            {"PIRATE_TOKEN_SECONDS": "x"},
+            "PIRATE_TOKEN_SECONDS must be a number of seconds.",
+        ),
+        (
+            {"PIRATE_TOKEN_SECONDS": "-1"},
+            "PIRATE_TOKEN_SECONDS must be 0 or more.",
         ),
         (
             {"RESET_MESSAGE_LIFETIME_SECONDS": "x"},

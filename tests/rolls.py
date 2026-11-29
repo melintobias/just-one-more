@@ -3,7 +3,7 @@
 import random
 from itertools import cycle
 
-from just_one_more.game import DICE_SIDES
+from just_one_more.events.dice import SIDES as DICE_SIDES
 
 # Rolls that make an Event happen, or not, whatever its Chance below 1.
 HIT = 0.0
@@ -22,14 +22,24 @@ class Rolls(random.Random):
     def random(self) -> float:
         return next(self._values)
 
+    def getrandbits(self, k: int) -> int:
+        # Defined here so choice() uses real random bits instead of
+        # drawing from the scripted rolls.
+        return super().getrandbits(k)
+
     def randint(self, a: int, b: int) -> int:
         assert (a, b) == (1, DICE_SIDES)
         return self.die
 
 
-def press_rolls(reset: bool = False, dice: bool = False, pirate: bool = False) -> Rolls:
-    """Rolls for presses with the default Events: reset, dice, pirate."""
-    return Rolls(*(HIT if hit else MISS for hit in (reset, dice, pirate)))
+def press_rolls(
+    reset: bool = False,
+    dice: bool = False,
+    pirate: bool = False,
+    plus_one: bool = True,
+) -> Rolls:
+    """Rolls for presses with the game's Events: +1, reset, dice, pirate."""
+    return Rolls(*(HIT if hit else MISS for hit in (plus_one, reset, dice, pirate)))
 
 
 class Clock:

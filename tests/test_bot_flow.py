@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
-from rolls import MISS, Rolls, press_rolls
 
 import just_one_more.bot as bot_module
 from just_one_more import leaderboard
@@ -54,38 +53,6 @@ def test_startup_registers_the_button_redraws_and_syncs_commands():
     bot.tree.sync.assert_awaited_once()
     assert redrawn == [1]
     assert bot.view.children[0].custom_id == bot_module.PRESS_ID
-
-
-def press_once(bot, rolls, user_id=10):
-    bot.game.rng = rolls
-    interaction = MagicMock(spec=discord.Interaction)
-    interaction.guild_id = 1
-    interaction.user.id = user_id
-    interaction.response.send_message = AsyncMock()
-    interaction.response.defer = AsyncMock()
-    asyncio.run(bot.on_press(interaction))
-    return interaction
-
-
-def test_press_uses_the_configured_reset_chance():
-    # 0.995 resets at 100% but not at 99%, so the percent is divided by 100.
-    for percent, score in [(100, 0), (99, 1)]:
-        bot = Bot(Store(), reset_chance_percent=percent)
-        bot.schedule_refresh = lambda guild_id: None
-        press_once(bot, Rolls(0.995, MISS, MISS))
-        assert bot.store.score(1, 10) == score
-
-
-def test_overtake_pings_the_old_leader_and_redraws():
-    bot = Bot(Store())
-    bot.store.set_score(1, 20, 1)
-    bot.store.set_score(1, 10, 1)
-    bot.ping_overtaken = AsyncMock()
-    redrawn = []
-    bot.schedule_refresh = redrawn.append
-    interaction = press_once(bot, press_rolls())
-    bot.ping_overtaken.assert_awaited_once_with(interaction, 20)
-    assert redrawn == [1]
 
 
 def fake_game_message(bot):

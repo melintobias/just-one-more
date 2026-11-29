@@ -5,27 +5,17 @@ import logging
 import math
 import os
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Iterable, Mapping
 
 import discord
 from discord import app_commands
 from dotenv import load_dotenv
 
 from just_one_more import leaderboard
-from just_one_more.game import (
-    DICE,
-    DICE_CHANCE,
-    PIRATE,
-    PIRATE_CHANCE,
-    PIRATE_TOKEN_SECONDS,
-    RESET,
-    RESET_CHANCE,
-    Event,
-    Game,
-    default_events,
-)
+from just_one_more.context import InteractionContext
+from just_one_more.events import EVENTS
+from just_one_more.game import Action, Chance, Effect, Event, Game
 from just_one_more.logfile import open_log_file
-from just_one_more.messages import reset_message
 from just_one_more.store import GameMessage, Store
 
 log = logging.getLogger(__name__)
@@ -35,21 +25,15 @@ PRESS_ID = "just-one-more:press"
 # Discord allows about 5 message edits per 5 seconds per channel; going
 # faster makes discord.py queue the edits instead.
 LEADERBOARD_UPDATE_SECONDS = 1.0
-RESET_CHANCE_PERCENT = RESET_CHANCE * 100
-DICE_CHANCE_PERCENT = DICE_CHANCE * 100
-# Seconds a dice offer stays open. The button only works while the bot
-# runs, so offers made before a restart stop working.
-DICE_OFFER_SECONDS = 60.0
-DICE_OFFER = "🎲 the dice found you"
-PIRATE_CHANCE_PERCENT = PIRATE_CHANCE * 100
 # Defaults for the optional LOG_FILE.
 LOG_FILE_MAX_MEGABYTES = 10.0
 LOG_FILE_BACKUP_COUNT = 5.0
 # Each rotation renames every backup, so keep the count sensible.
 MAX_LOG_FILE_BACKUP_COUNT = 1000
-# Default seconds before a private reset message disappears.
+# Default seconds before a disappearing private message (such as the
+# reset message) is deleted.
 RESET_MESSAGE_LIFETIME_SECONDS = 5.0
-# Default seconds before an overtake ping is deleted. The ping
+# Default seconds before a ping in the channel is deleted. The ping
 # notification is still delivered; only the message goes away.
 OVERTAKE_MESSAGE_LIFETIME_SECONDS = 5.0
 # Default seconds before a member's message in the game channel is
@@ -86,68 +70,27 @@ class PressView(discord.ui.View):
         await client.on_press(interaction)
 
 
-class DiceView(discord.ui.View):
-    """The private Roll button. It can be pressed once."""
-
-    def __init__(self, timeout: float = DICE_OFFER_SECONDS) -> None:
-        super().__init__(timeout=timeout)
-        # Removes the private message that shows the offer.
-        self.remove_offer: Callable[[], Awaitable[object]] | None = None
-
-    @discord.ui.button(label="Roll the dice", emoji="🎲", style=discord.ButtonStyle.red)
-    async def roll_button(
-        self, interaction: discord.Interaction, _button: discord.ui.Button
-    ) -> None:
-        if self.is_finished():
-            return
-        # Stop before any await, so a double click rolls once.
-        self.stop()
-        client = interaction.client
-        assert isinstance(client, Bot)
-        await client.on_roll(interaction)
-
-    async def on_timeout(self) -> None:
-        if self.remove_offer is None:
-            return
-        try:
-            await self.remove_offer()
-        except discord.HTTPException:
-            log.debug("Could not remove an expired dice offer")
-
-
 class Bot(discord.Client):
     def __init__(
         self,
         store: Store,
+        events: Iterable[Event] = EVENTS,
+        chances: Mapping[Chance, float] | None = None,
+        durations: Mapping[Effect, float] | None = None,
         leaderboard_update_seconds: float = LEADERBOARD_UPDATE_SECONDS,
-        reset_chance_percent: float = RESET_CHANCE_PERCENT,
         reset_message_lifetime_seconds: float = RESET_MESSAGE_LIFETIME_SECONDS,
         overtake_message_lifetime_seconds: float = OVERTAKE_MESSAGE_LIFETIME_SECONDS,
         user_message_lifetime_seconds: float = USER_MESSAGE_LIFETIME_SECONDS,
-        dice_chance_percent: float = DICE_CHANCE_PERCENT,
-        pirate_chance_percent: float = PIRATE_CHANCE_PERCENT,
-        pirate_token_seconds: float = PIRATE_TOKEN_SECONDS,
     ) -> None:
         # discord.py treats intents=None as the defaults too, so mutmut's
         # None mutant here can't change behavior.
         super().__init__(intents=discord.Intents.default())  # pragma: no mutate
         self.store = store
-        self.game = Game(
-            store,
-            default_events(
-                reset_chance=reset_chance_percent / 100,
-                dice_chance=dice_chance_percent / 100,
-                pirate_chance=pirate_chance_percent / 100,
-                pirate_token_seconds=pirate_token_seconds,
-            ),
-        )
+        self.game = Game(store, events, chances, durations)
         self.leaderboard_update_seconds = leaderboard_update_seconds
         self.reset_message_lifetime_seconds = reset_message_lifetime_seconds
         self.overtake_message_lifetime_seconds = overtake_message_lifetime_seconds
         self.user_message_lifetime_seconds = user_message_lifetime_seconds
-        # (guild, user, event name) -> the task that announces the end of
-        # that player's Active Event.
-        self._endings: dict[tuple[int, int, str], asyncio.Task] = {}
         self.tree = app_commands.CommandTree(self)
         self._pending: dict[int, asyncio.Task] = {}
         self._last_edit: dict[int, float] = {}
@@ -158,7 +101,7 @@ class Bot(discord.Client):
             "Starting: edit interval %ss, %s",
             self.leaderboard_update_seconds,
             ", ".join(
-                f"{event.name} chance {event.chance * 100:g}%"
+                f"{event.name} {self.game.setting(event.chance) * 100:g}%"
                 for event in self.game.events
             ),
         )
@@ -228,234 +171,39 @@ class Bot(discord.Client):
         log.debug("Registered the press button")
 
     async def on_press(self, interaction: discord.Interaction) -> None:
-        guild_id = interaction.guild_id
         user = interaction.user
-        if guild_id is None:
+        if interaction.guild_id is None:
             log.debug("Ignored a press outside a server by %s (%s)", user, user.id)
             return
-        result = self.game.press(guild_id, user.id)
-        log.debug(
-            "Guild %s: %s (%s) pressed, %d -> %d",
-            guild_id,
-            user,
-            user.id,
-            result.previous,
-            result.score,
-        )
+        ctx = InteractionContext(self, interaction)
+        await self.game.press(ctx)
+        await ctx.finish()
 
-        # The first private message answers the press; any later ones
-        # are follow-ups.
-        # None would do too, since it is only checked for truth.
-        replied = False  # pragma: no mutate
-        for event in result.events:
-            if event.name == RESET:
-                await self.send_reset_message(interaction, result.previous, replied)
-                replied = True
-            elif event.name == DICE:
-                await self.offer_dice(interaction, replied)
-                replied = True
-        if not replied:
-            # Acknowledge the press without a reply; the leaderboard shows it.
-            await interaction.response.defer()
-        for event in result.events:
-            if event.name == PIRATE:
-                await self.give_pirate_token(interaction, event)
-
-        if result.overtook is not None:
-            log.debug(
-                "Guild %s: %s (%s) overtook %s with %d",
-                guild_id,
-                user,
-                user.id,
-                result.overtook,
-                result.score,
-            )
-            await self.ping_overtaken(interaction, result.overtook)
-
-        self.schedule_refresh(guild_id)
-
-    async def send_reset_message(
-        self, interaction: discord.Interaction, previous: int, replied: bool
-    ) -> None:
-        """Tells the presser, cryptically and privately, that they reset."""
-        message = reset_message()
-        log.debug(
-            "Guild %s: %s (%s) reset from %d to 0, told %r",
-            interaction.guild_id,
-            interaction.user,
-            interaction.user.id,
-            previous,
-            message,
-        )
-        if replied:
-            # Follow-ups can't delete themselves, so delete it here.
-            sent = await interaction.followup.send(message, ephemeral=True, wait=True)
-            await sent.delete(delay=self.reset_message_lifetime_seconds)
-            return
-        await interaction.response.send_message(
-            message,
-            ephemeral=True,
-            delete_after=self.reset_message_lifetime_seconds,
-        )
-
-    async def offer_dice(self, interaction: discord.Interaction, replied: bool) -> None:
-        """Shows the presser a private Roll button."""
-        log.debug(
-            "Guild %s: %s (%s) offered the dice",
-            interaction.guild_id,
-            interaction.user,
-            interaction.user.id,
-        )
-        view = DiceView()
-        if replied:
-            sent = await interaction.followup.send(
-                DICE_OFFER, view=view, ephemeral=True, wait=True
-            )
-            view.remove_offer = sent.delete
-            return
-        view.remove_offer = interaction.delete_original_response
-        await interaction.response.send_message(DICE_OFFER, view=view, ephemeral=True)
-
-    async def on_roll(self, interaction: discord.Interaction) -> None:
-        guild_id = interaction.guild_id
-        user = interaction.user
-        assert guild_id is not None
-        result = self.game.steal(guild_id, user.id)
-        if result.shielded is not None:
-            log.debug(
-                "Guild %s: %s (%s) rolled %d, %s holds a Pirate Token",
-                guild_id,
-                user,
-                user.id,
-                result.roll,
-                result.shielded,
-            )
-            await interaction.response.edit_message(
-                content=(
-                    f"🎲 You rolled a {result.roll}, but <@{result.shielded}>"
-                    " holds a Pirate Token. Nothing stolen."
-                ),
-                view=None,
-            )
-            return
-        if result.victim is None:
-            log.debug(
-                "Guild %s: %s (%s) rolled %d, nobody to steal from",
-                guild_id,
-                user,
-                user.id,
-                result.roll,
-            )
-            await interaction.response.edit_message(
-                content=f"🎲 You rolled a {result.roll}. Nothing to steal there.",
-                view=None,
-            )
-            return
-        log.debug(
-            "Guild %s: %s (%s) rolled %d, stole %d from %s, now %d",
-            guild_id,
-            user,
-            user.id,
-            result.roll,
-            result.amount,
-            result.victim,
-            result.score,
-        )
-        await interaction.response.edit_message(
-            content=(
-                f"🎲 You rolled a {result.roll} and stole {result.amount}"
-                f" from <@{result.victim}>."
-            ),
-            view=None,
-        )
-        await self.ping(
-            interaction,
-            result.victim,
-            f"🎲 {user.mention} rolled a {result.roll} and stole"
-            f" {result.amount} from <@{result.victim}>",
-        )
-        if result.overtook is not None and result.overtook != result.victim:
-            await self.ping_overtaken(interaction, result.overtook)
-        self.schedule_refresh(guild_id)
-
-    async def ping_overtaken(
-        self, interaction: discord.Interaction, overtaken: int
-    ) -> None:
-        await self.ping(
-            interaction, overtaken, f"{interaction.user.mention} beat <@{overtaken}>"
-        )
-
-    async def give_pirate_token(
-        self, interaction: discord.Interaction, event: Event
-    ) -> None:
-        """Announces the token in the channel, and later its end.
-
-        Getting another one starts its time over, so the earlier end
-        announcement is cancelled.
-        """
-        guild_id = interaction.guild_id
-        assert guild_id is not None
-        user = interaction.user
-        log.debug(
-            "Guild %s: %s (%s) got a Pirate Token for %ss",
-            guild_id,
-            user,
-            user.id,
-            event.lasts,
-        )
-        key = (guild_id, user.id, event.name)
-        earlier = self._endings.pop(key, None)
-        if earlier is not None:
-            earlier.cancel()
-        self._endings[key] = asyncio.create_task(
-            self._end_pirate_token(interaction, event)
-        )
-        await self.ping(
-            interaction,
-            user.id,
-            f"🏴‍☠️ {user.mention} found a Pirate Token! Their points are safe"
-            f" for {event.lasts:g} seconds.",
-            delete_after=event.lasts,
-        )
-
-    async def _end_pirate_token(
-        self, interaction: discord.Interaction, event: Event
-    ) -> None:
-        await asyncio.sleep(event.lasts)
-        user = interaction.user
-        del self._endings[(interaction.guild_id, user.id, event.name)]
-        log.debug(
-            "Guild %s: %s (%s) Pirate Token ran out",
-            interaction.guild_id,
-            user,
-            user.id,
-        )
-        await self.ping(
-            interaction,
-            user.id,
-            f"🏴‍☠️ {user.mention}'s Pirate Token has run out.",
-        )
+    async def on_click(self, interaction: discord.Interaction, action: Action) -> None:
+        """Runs action for a click on a button an Event offered."""
+        ctx = InteractionContext(self, interaction, replaces_message=True)
+        await self.game.act(ctx, action)
+        await ctx.finish()
 
     async def ping(
         self,
-        interaction: discord.Interaction,
+        channel: discord.abc.Messageable | None,
+        guild_id: int,
         target: int,
         content: str,
         delete_after: float | None = None,
-    ) -> None:
-        """Pings target in the channel, then deletes the message.
+    ) -> bool:
+        """Pings target in the channel, then deletes the message, and
+        says whether the ping was sent.
 
         It is deleted after delete_after seconds, by default the overtake
         message lifetime.
         """
         if delete_after is None:
             delete_after = self.overtake_message_lifetime_seconds
-        channel = interaction.channel
         if channel is None:
-            log.debug(
-                "Guild %s: no channel to ping %s in", interaction.guild_id, target
-            )
-            return
+            log.debug("Guild %s: no channel to ping %s in", guild_id, target)
+            return False
         try:
             await channel.send(
                 content,
@@ -470,18 +218,19 @@ class Bot(discord.Client):
         except discord.HTTPException:
             log.exception(
                 "Guild %s: could not ping %s in channel %s",
-                interaction.guild_id,
+                guild_id,
                 target,
                 channel.id,
             )
-            return
+            return False
         log.debug(
             "Guild %s: pinged %s in channel %s, deleting in %ss",
-            interaction.guild_id,
+            guild_id,
             target,
             channel.id,
             delete_after,
         )
+        return True
 
     def embeds(self, guild_id: int) -> list[discord.Embed]:
         return build_embeds(self.store, guild_id)
@@ -630,12 +379,7 @@ def main() -> None:
         maximum=None,
         unit="seconds",
     )
-    reset_chance_percent = env_number(
-        "RESET_CHANCE_PERCENT", RESET_CHANCE_PERCENT, maximum=100, unit="percent"
-    )
-    dice_chance_percent = env_number(
-        "DICE_CHANCE_PERCENT", DICE_CHANCE_PERCENT, maximum=100, unit="percent"
-    )
+    chances, durations = event_settings(EVENTS)
     reset_message_lifetime_seconds = env_number(
         "RESET_MESSAGE_LIFETIME_SECONDS",
         RESET_MESSAGE_LIFETIME_SECONDS,
@@ -665,15 +409,37 @@ def main() -> None:
     store = Store(os.environ.get("DATABASE_FILE", "just-one-more.sqlite3"))
     bot = Bot(
         store,
-        leaderboard_update_seconds,
-        reset_chance_percent,
-        reset_message_lifetime_seconds,
-        overtake_message_lifetime_seconds,
-        user_message_lifetime_seconds,
-        dice_chance_percent,
+        chances=chances,
+        durations=durations,
+        leaderboard_update_seconds=leaderboard_update_seconds,
+        reset_message_lifetime_seconds=reset_message_lifetime_seconds,
+        overtake_message_lifetime_seconds=overtake_message_lifetime_seconds,
+        user_message_lifetime_seconds=user_message_lifetime_seconds,
     )
     # root_logger=True prints the game's logs too, not only discord.py's.
     bot.run(token, root_logger=True)
+
+
+def event_settings(
+    events: Iterable[Event],
+) -> tuple[dict[Chance, float], dict[Effect, float]]:
+    """Reads each Event's <NAME>_CHANCE_PERCENT and each of their
+    Effects' <NAME>_SECONDS, falling back to their defaults."""
+    chances: dict[Chance, float] = {}
+    durations: dict[Effect, float] = {}
+    for event in events:
+        chance = event.chance
+        if chance.setting:
+            percent = env_number(
+                chance.setting_name, chance.default * 100, maximum=100, unit="percent"
+            )
+            chances[chance] = percent / 100
+        effect = event.effect
+        if effect is not None:
+            durations[effect] = env_number(
+                effect.setting_name, effect.seconds, maximum=None, unit="seconds"
+            )
+    return chances, durations
 
 
 def env_number(name: str, default: float, maximum: float | None, unit: str) -> float:
