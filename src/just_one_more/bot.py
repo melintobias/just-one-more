@@ -94,6 +94,9 @@ class Bot(discord.Client):
         self.tree = app_commands.CommandTree(self)
         self._pending: dict[int, asyncio.Task] = {}
         self._last_edit: dict[int, float] = {}
+        # One edit or repost of a server's game message at a time, so a
+        # slow repost can't be repeated by the next refresh.
+        self._edit_locks: dict[int, asyncio.Lock] = {}
         self.tree.add_command(setup_command)
 
     async def setup_hook(self) -> None:
@@ -253,8 +256,14 @@ class Bot(discord.Client):
                 await asyncio.sleep(wait)
         # Presses from here on schedule a new edit.
         del self._pending[guild_id]
-        self._last_edit[guild_id] = time.monotonic()
+        lock = self._edit_locks.setdefault(guild_id, asyncio.Lock())
+        async with lock:
+            # Stamped once the edit can start, so waiting behind a slow
+            # repost doesn't let the next edit come too soon after.
+            self._last_edit[guild_id] = time.monotonic()
+            await self._update(guild_id)
 
+    async def _update(self, guild_id: int) -> None:
         game = self.store.game_message(guild_id)
         if game is None:
             log.debug("Guild %s: no game message to update", guild_id)
@@ -284,6 +293,22 @@ class Bot(discord.Client):
             message = await channel.send(embeds=self.embeds(guild_id), view=self.view)
         except discord.HTTPException:
             log.exception("Could not repost the game message in guild %s", guild_id)
+            return
+        if self.store.game_message(guild_id) != game:
+            # /setup moved the game while this was being sent.
+            log.info(
+                "Guild %s: game message moved during a repost, deleting %s",
+                guild_id,
+                message.id,
+            )
+            try:
+                await message.delete()
+            except discord.HTTPException:
+                log.exception(
+                    "Guild %s: could not delete reposted message %s",
+                    guild_id,
+                    message.id,
+                )
             return
         self.store.set_game_message(guild_id, game.channel_id, message.id)
         log.info(

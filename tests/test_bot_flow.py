@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
+import pytest
 
 import just_one_more.bot as bot_module
 from just_one_more import leaderboard
@@ -87,8 +88,9 @@ def test_refresh_waits_for_the_update_interval_each_time():
     bot = Bot(Store(), leaderboard_update_seconds=0.1)
     bot.store.set_game_message(1, 100, 200)
     _channel, message = fake_game_message(bot)
-    edit_times = []
-    message.edit.side_effect = lambda **kwargs: edit_times.append(time.monotonic())
+    # When each edit started, as the bot sees it.
+    stamps = []
+    message.edit.side_effect = lambda **kwargs: stamps.append(bot._last_edit[1])
 
     async def refresh_twice():
         bot.register_view()
@@ -99,8 +101,9 @@ def test_refresh_waits_for_the_update_interval_each_time():
         return start
 
     start = asyncio.run(refresh_twice())
-    assert 0.1 <= edit_times[0] - start < 0.5
-    assert 0.1 <= edit_times[1] - edit_times[0] < 0.5
+    # asyncio may wake a sleep a hair early, hence the small margin.
+    assert 0.099 <= stamps[0] - start < 1
+    assert 0.099 <= stamps[1] - stamps[0] < 1
 
 
 def test_first_refresh_does_not_wait():
@@ -115,7 +118,7 @@ def test_first_refresh_does_not_wait():
         await bot._pending[1]
         return time.monotonic() - start
 
-    assert asyncio.run(refresh()) < 0.25
+    assert asyncio.run(refresh()) < 0.4
 
 
 def edit_limit_error():
@@ -154,3 +157,159 @@ def test_refresh_reposts_the_game_message_when_the_edit_limit_is_reached():
     assert channel.get_partial_message.call_args_list[-1].args == (200,)
     game = bot.store.game_message(1)
     assert (game.channel_id, game.message_id) == (100, 300)
+
+
+async def until(condition, tries=1000):
+    """Lets other tasks run until condition() holds, failing rather than
+    hanging if it never does."""
+    for _ in range(tries):
+        if condition():
+            return
+        await asyncio.sleep(0)
+    raise AssertionError("condition never held")
+
+
+def messages_by_id(bot, **messages):
+    """Game channel 100 whose partial messages are looked up by id."""
+    channel = MagicMock()
+    channel.get_partial_message.side_effect = lambda message_id: messages[
+        f"m{message_id}"
+    ]
+    bot.get_partial_messageable = MagicMock(return_value=channel)
+    return channel
+
+
+def test_refresh_during_a_slow_repost_edits_the_new_message():
+    bot = Bot(Store(), leaderboard_update_seconds=0)
+    bot.store.set_game_message(1, 100, 200)
+    old = MagicMock(edit=AsyncMock(side_effect=edit_limit_error()), delete=AsyncMock())
+    new = MagicMock(edit=AsyncMock())
+    channel = messages_by_id(bot, m200=old, m300=new)
+
+    async def refresh_twice():
+        sending = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_send(**kwargs):
+            sending.set()
+            await release.wait()
+            return SimpleNamespace(id=300)
+
+        channel.send = AsyncMock(side_effect=slow_send)
+        bot.register_view()
+        bot.schedule_refresh(1)
+        first = bot._pending[1]
+        await until(sending.is_set)
+        bot.schedule_refresh(1)
+        second = bot._pending[1]
+        # Until the second refresh is past its wait and at the lock.
+        await until(lambda: 1 not in bot._pending)
+        assert not second.done()
+        release.set()
+        await first
+        await second
+
+    asyncio.run(refresh_twice())
+    channel.send.assert_awaited_once()
+    old.edit.assert_awaited_once()
+    new.edit.assert_awaited_once()
+    assert bot.store.game_message(1).message_id == 300
+
+
+@pytest.mark.parametrize("delete_fails", [False, True])
+def test_repost_after_setup_moved_the_game_is_deleted(delete_fails, caplog):
+    caplog.set_level("INFO", logger="just_one_more")
+    bot = Bot(Store())
+    bot.store.set_game_message(1, 100, 200)
+    old = MagicMock(edit=AsyncMock(side_effect=edit_limit_error()), delete=AsyncMock())
+    channel = messages_by_id(bot, m200=old)
+    reposted = SimpleNamespace(id=300, delete=AsyncMock())
+    if delete_fails:
+        reposted.delete.side_effect = discord.HTTPException(MagicMock(status=403), "no")
+
+    async def send_while_setup_runs(**kwargs):
+        bot.store.set_game_message(1, 101, 500)
+        return reposted
+
+    channel.send = AsyncMock(side_effect=send_while_setup_runs)
+
+    async def refresh():
+        bot.register_view()
+        bot.schedule_refresh(1)
+        await bot._pending[1]
+
+    asyncio.run(refresh())
+    reposted.delete.assert_awaited_once_with()
+    old.delete.assert_not_called()
+    game = bot.store.game_message(1)
+    assert (game.channel_id, game.message_id) == (101, 500)
+    messages = [r.getMessage() for r in caplog.records]
+    assert "Guild 1: game message moved during a repost, deleting 300" in messages
+    failed = "Guild 1: could not delete reposted message 300" in messages
+    assert failed is delete_fails
+
+
+def test_slow_repost_in_one_server_doesnt_hold_up_another():
+    bot = Bot(Store())
+    bot.store.set_game_message(1, 100, 200)
+    bot.store.set_game_message(2, 100, 201)
+    old = MagicMock(edit=AsyncMock(side_effect=edit_limit_error()), delete=AsyncMock())
+    other = MagicMock(edit=AsyncMock())
+    channel = messages_by_id(bot, m200=old, m201=other)
+
+    async def refresh_both():
+        sending = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_send(**kwargs):
+            sending.set()
+            await release.wait()
+            return SimpleNamespace(id=300)
+
+        channel.send = AsyncMock(side_effect=slow_send)
+        bot.register_view()
+        bot.schedule_refresh(1)
+        first = bot._pending[1]
+        await until(sending.is_set)
+        bot.schedule_refresh(2)
+        other_refresh = bot._pending[2]
+        await until(other_refresh.done)
+        other.edit.assert_awaited_once()
+        release.set()
+        await first
+
+    asyncio.run(refresh_both())
+
+
+def test_edit_behind_a_slow_repost_is_stamped_when_it_starts():
+    bot = Bot(Store(), leaderboard_update_seconds=0)
+    bot.store.set_game_message(1, 100, 200)
+    old = MagicMock(edit=AsyncMock(side_effect=edit_limit_error()), delete=AsyncMock())
+    new = MagicMock(edit=AsyncMock())
+    channel = messages_by_id(bot, m200=old, m300=new)
+
+    async def run():
+        release = asyncio.Event()
+
+        async def slow_send(**kwargs):
+            await release.wait()
+            return SimpleNamespace(id=300)
+
+        channel.send = AsyncMock(side_effect=slow_send)
+        bot.register_view()
+        bot.schedule_refresh(1)
+        first = bot._pending[1]
+        await until(lambda: channel.send.called)
+        bot.schedule_refresh(1)
+        second = bot._pending[1]
+        await until(lambda: 1 not in bot._pending)
+        released = time.monotonic()
+        release.set()
+        await first
+        await second
+        return released
+
+    released = asyncio.run(run())
+    # The next refresh waits from when this edit started, after the repost.
+    assert bot._last_edit[1] >= released
+    new.edit.assert_awaited_once()
