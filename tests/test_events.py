@@ -162,6 +162,14 @@ def test_rolling_your_own_or_an_empty_place_changes_nothing(face):
     assert (store.score(1, 1), store.score(1, 2)) == (9, 4)
 
 
+def test_rolling_a_place_with_no_points_changes_nothing():
+    store = ranked_store(9, 0)
+    ctx, _g = roll(store, 3, 2)
+    assert ctx.replies == [("🎲 You rolled a 2. Nothing to steal there.", False)]
+    assert ctx.pings == []
+    assert [p.user_id for p in store.ranking(1)] == [1, 2]
+
+
 def test_last_place_can_be_stolen_from_by_someone_off_the_board():
     store = ranked_store(9, 4)
     roll(store, 5, 2)

@@ -2,8 +2,9 @@
 
 The die (1 to 6) picks a place on the leaderboard, and the roller takes
 that player's whole score; theirs goes to 0. Nothing happens on the
-roller's own place or an empty one, or if the player there can't be
-stolen from right now (their stealable Chance, normally certain).
+roller's own place, an empty one or one with 0 points, or if the player
+there can't be stolen from right now (their stealable Chance, normally
+certain).
 """
 
 import logging
@@ -25,7 +26,11 @@ STEALABLE = Chance("stealable", 1.0, setting=False)
 async def steal(ctx: PressContext) -> None:
     roll = ctx.rng.randint(1, SIDES)
     ranking = ctx.ranking()
-    if roll > len(ranking) or ranking[roll - 1].user_id == ctx.user_id:
+    if (
+        roll > len(ranking)
+        or ranking[roll - 1].user_id == ctx.user_id
+        or ranking[roll - 1].score == 0
+    ):
         log.debug(
             "Guild %s: %s rolled %d, nobody to steal from",
             ctx.guild_id,
