@@ -67,6 +67,8 @@ uv run pytest
 uv run ruff check
 ```
 
+`uv run just-one-more-watch` runs the bot and restarts it whenever a Python file under `src/` or `.env` changes, like nodemon. Run it from the project folder.
+
 ### Mutation testing
 
 [mutmut](https://github.com/boxed/mutmut) makes small changes ("mutants") to the code, such as flipping `>` to `>=`, and checks that a test fails for each one. A mutant that survives points to behavior no test checks.
