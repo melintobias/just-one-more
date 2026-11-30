@@ -407,9 +407,13 @@ def cli(argv: list[str] | None = None) -> None:
         # bot still runs without it.
         try:
             from just_one_more import watch
-        except ImportError:
+        except ModuleNotFoundError as error:
+            # Any other failed import is a real bug, so let it show.
+            if error.name != "watchfiles":
+                raise
             raise SystemExit(
-                "--watch needs the dev dependencies: run it with uv run."
+                "--watch needs the dev dependencies: install them with"
+                " uv sync, without --no-dev."
             ) from None
         # The watcher runs main() in a child process, not cli(), so the
         # child can't start a watcher of its own.

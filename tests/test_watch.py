@@ -1,4 +1,7 @@
+import re
 import sys
+import types
+from pathlib import Path
 
 import pytest
 from watchfiles import Change
@@ -27,20 +30,57 @@ def test_restarts_for_code_and_env_only(tmp_path):
     )
 
 
+def make_project(root):
+    for folder in ["src/pkg/events", "src/pkg/__pycache__", ".venv/lib", "mutants/src"]:
+        (root / folder).mkdir(parents=True)
+
+
 def test_main_runs_the_bot_and_watches_the_project(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+    make_project(tmp_path)
     calls = []
     monkeypatch.setattr(
         watch, "run_process", lambda *paths, **kwargs: calls.append((paths, kwargs))
     )
-    watch.main()
+    watch.main(tmp_path)
     [(paths, kwargs)] = calls
-    assert paths == (tmp_path,)
+    assert paths == (
+        tmp_path,
+        tmp_path / "src",
+        tmp_path / "src/pkg",
+        tmp_path / "src/pkg/events",
+    )
+    # Not recursive, so .venv/ and mutants/ get no file watches.
+    assert kwargs["recursive"] is False
     assert kwargs["target"] == "just_one_more.bot.main"
     assert kwargs["target_type"] == "function"
     watch_filter = kwargs["watch_filter"]
     assert isinstance(watch_filter, SourceFilter)
     assert watch_filter(Change.modified, str(tmp_path / ".env"))
+
+
+def test_main_watches_this_project_from_any_folder(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    calls = []
+    monkeypatch.setattr(
+        watch, "run_process", lambda *paths, **kwargs: calls.append(paths)
+    )
+    watch.main()
+    [paths] = calls
+    root = Path(bot_module.__file__).resolve().parents[2]
+    assert paths[0] == root
+    assert root / "src/just_one_more/events" in paths
+
+
+def test_main_without_a_src_folder_explains_what_to_do(monkeypatch, tmp_path):
+    monkeypatch.setattr(watch, "run_process", lambda *paths, **kwargs: None)
+    with pytest.raises(
+        SystemExit,
+        match=(
+            rf"^--watch needs the project's source: {re.escape(str(tmp_path / 'src'))}"
+            r" doesn't exist\. Run it from a checkout of the project, with uv run\.$"
+        ),
+    ):
+        watch.main(tmp_path)
 
 
 def test_watch_flag_starts_the_watcher(monkeypatch):
@@ -64,14 +104,37 @@ def test_unknown_arguments_are_rejected():
         bot_module.cli(["--wach"])
 
 
-def test_watch_without_watchfiles_explains_what_to_do(monkeypatch):
-    # None in sys.modules makes the import fail, as if not installed.
-    monkeypatch.setitem(sys.modules, "just_one_more.watch", None)
+@pytest.fixture
+def fresh_watch_import(monkeypatch):
+    """Makes cli() import just_one_more.watch again, as on a first run."""
+    monkeypatch.delitem(sys.modules, "just_one_more.watch")
     # The import also finds an already imported submodule on its package.
     monkeypatch.delattr(just_one_more, "watch")
+
+
+def test_watch_without_watchfiles_explains_what_to_do(monkeypatch, fresh_watch_import):
+    # None in sys.modules makes the import fail, as if not installed.
+    monkeypatch.setitem(sys.modules, "watchfiles", None)
     with pytest.raises(
-        SystemExit, match=r"^--watch needs the dev dependencies: run it with uv run\.$"
+        SystemExit,
+        match=(
+            r"^--watch needs the dev dependencies: install them with"
+            r" uv sync, without --no-dev\.$"
+        ),
     ):
+        bot_module.cli(["--watch"])
+
+
+def test_other_import_errors_in_the_watcher_show(monkeypatch, fresh_watch_import):
+    # Installed, but missing something watch.py imports from it.
+    monkeypatch.setitem(sys.modules, "watchfiles", types.ModuleType("watchfiles"))
+    with pytest.raises(ImportError, match="cannot import name"):
+        bot_module.cli(["--watch"])
+
+
+def test_a_missing_module_other_than_watchfiles_shows(monkeypatch, fresh_watch_import):
+    monkeypatch.setitem(sys.modules, "just_one_more.watch", None)
+    with pytest.raises(ModuleNotFoundError):
         bot_module.cli(["--watch"])
 
 
