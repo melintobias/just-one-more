@@ -408,8 +408,10 @@ def cli(argv: list[str] | None = None) -> None:
         try:
             from just_one_more import watch
         except ModuleNotFoundError as error:
-            # Any other failed import is a real bug, so let it show.
-            if error.name != "watchfiles":
+            # Missing watchfiles, or part of it. Anything else, even a
+            # missing dependency of watchfiles, shows its own traceback.
+            name = str(error.name)
+            if name != "watchfiles" and not name.startswith("watchfiles."):
                 raise
             raise SystemExit(
                 "--watch needs the dev dependencies: install them with"

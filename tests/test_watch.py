@@ -1,3 +1,4 @@
+import builtins
 import re
 import sys
 import types
@@ -25,9 +26,59 @@ def test_restarts_for_code_and_env_only(tmp_path):
     )
     assert not allowed(Change.modified, str(tmp_path / "tests/test_bot.py"))
     assert not allowed(Change.modified, str(tmp_path / "src/README.md"))
+    # Folders under src/, so the watcher can watch new ones.
+    assert allowed(Change.added, str(tmp_path / "src/just_one_more/newpkg"))
+    assert allowed(Change.deleted, str(tmp_path / "src/just_one_more/events"))
+    assert not allowed(Change.added, str(tmp_path / "logs"))
+    assert not allowed(Change.added, str(tmp_path / "src/just_one_more/__pycache__"))
     assert not allowed(
         Change.modified, str(tmp_path / "src/just_one_more/__pycache__/bot.py")
     )
+
+
+def test_a_checkout_under_an_ignored_folder_still_restarts(tmp_path):
+    root = tmp_path / ".venv/projects/just-one-more"
+    allowed = SourceFilter(root)
+    assert allowed(Change.modified, str(root / "src/just_one_more/bot.py"))
+    assert not allowed(Change.modified, str(root / "src/.venv/bot.py"))
+
+
+def test_only_folder_changes_stop_the_watcher(tmp_path):
+    watch.stop_if_folders_changed(
+        tmp_path,
+        {
+            (Change.modified, str(tmp_path / "src/pkg/bot.py")),
+            (Change.modified, str(tmp_path / ".env")),
+        },
+    )
+    with pytest.raises(watch.FoldersChanged, match="events"):
+        watch.stop_if_folders_changed(
+            tmp_path,
+            {
+                (Change.modified, str(tmp_path / "src/pkg/bot.py")),
+                (Change.added, str(tmp_path / "src/pkg/events")),
+            },
+        )
+
+
+def test_a_new_folder_restarts_the_watcher_with_it(monkeypatch, tmp_path):
+    make_project(tmp_path)
+    calls = []
+
+    def run_process(*paths, callback, **kwargs):
+        calls.append(paths)
+        if len(calls) == 1:
+            (tmp_path / "src/pkg/new").mkdir()
+            callback({(Change.added, str(tmp_path / "src/pkg/new"))})
+        else:
+            # Ctrl+C makes run_process return.
+            callback({(Change.modified, str(tmp_path / "src/pkg/bot.py"))})
+
+    monkeypatch.setattr(watch, "run_process", run_process)
+    watch.main(tmp_path)
+    assert len(calls) == 2
+    assert tmp_path / "src/pkg/new" not in calls[0]
+    assert tmp_path / "src/pkg/new" in calls[1]
 
 
 def make_project(root):
@@ -56,6 +107,8 @@ def test_main_runs_the_bot_and_watches_the_project(monkeypatch, tmp_path):
     watch_filter = kwargs["watch_filter"]
     assert isinstance(watch_filter, SourceFilter)
     assert watch_filter(Change.modified, str(tmp_path / ".env"))
+    with pytest.raises(watch.FoldersChanged):
+        kwargs["callback"]({(Change.added, str(tmp_path / "src/pkg/new"))})
 
 
 def test_main_watches_this_project_from_any_folder(monkeypatch, tmp_path):
@@ -122,6 +175,40 @@ def test_watch_without_watchfiles_explains_what_to_do(monkeypatch, fresh_watch_i
             r" uv sync, without --no-dev\.$"
         ),
     ):
+        bot_module.cli(["--watch"])
+
+
+def test_a_broken_watchfiles_install_explains_what_to_do(
+    monkeypatch, fresh_watch_import
+):
+    def broken_import(name, *args, **kwargs):
+        if name == "watchfiles":
+            raise ModuleNotFoundError(
+                "No module named 'watchfiles._rust_notify'",
+                name="watchfiles._rust_notify",
+            )
+        return real_import(name, *args, **kwargs)
+
+    real_import = builtins.__import__
+    monkeypatch.setattr(builtins, "__import__", broken_import)
+    with pytest.raises(SystemExit, match="dev dependencies"):
+        bot_module.cli(["--watch"])
+
+
+def test_a_module_named_like_watchfiles_isnt_mistaken_for_it(
+    monkeypatch, fresh_watch_import
+):
+    monkeypatch.setitem(sys.modules, "watchfilesx", None)
+    monkeypatch.setitem(sys.modules, "just_one_more.watch", None)
+
+    def import_watchfilesx(name, *args, **kwargs):
+        if name == "just_one_more" and args[2] == ("watch",):
+            import watchfilesx  # noqa: F401
+        return real_import(name, *args, **kwargs)
+
+    real_import = builtins.__import__
+    monkeypatch.setattr(builtins, "__import__", import_watchfilesx)
+    with pytest.raises(ModuleNotFoundError, match="watchfilesx"):
         bot_module.cli(["--watch"])
 
 

@@ -67,7 +67,7 @@ uv run pytest
 uv run ruff check
 ```
 
-`uv run just-one-more --watch` runs the bot and restarts it whenever a Python file under `src/` or `.env` changes, like nodemon. Run it from the project folder.
+`uv run just-one-more --watch` runs the bot and restarts it whenever a Python file under `src/` or `.env` changes, like nodemon. Run it from the project folder, since `DATABASE_FILE` defaults to a file in the current folder.
 
 ### Mutation testing
 
