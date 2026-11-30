@@ -400,7 +400,7 @@ def cli(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--watch",
         action="store_true",
-        help="restart the bot when a Python file under src/ or .env changes",
+        help="restart the bot when a Python file or folder under src/, or .env, changes",
     )
     if parser.parse_args(argv).watch:
         # Imported here: watchfiles is a dev dependency, so the plain

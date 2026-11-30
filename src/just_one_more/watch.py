@@ -3,11 +3,21 @@
 For development: `uv run just-one-more --watch`. Needs the dev dependencies.
 """
 
+import asyncio
+import ctypes
 import logging
-from collections.abc import Iterable
+import multiprocessing
+import os
+import signal
+import sys
+import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
-from watchfiles import Change, DefaultFilter, run_process
+from watchfiles import Change, DefaultFilter, awatch
+
+from just_one_more import bot
 
 log = logging.getLogger(__name__)
 
@@ -15,15 +25,18 @@ log = logging.getLogger(__name__)
 # project wherever it starts. load_dotenv() finds .env the same way, from
 # bot.py upwards. DATABASE_FILE still defaults to the current folder.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
-
-class FoldersChanged(Exception):
-    """A folder under src/ was added or removed, so the list of watched
-    folders is out of date."""
+# Seconds the bot gets to log out after Ctrl+C before it is killed.
+STOP_SECONDS = 5
+# From <linux/prctl.h>: a signal for this process when its parent dies.
+PR_SET_PDEATHSIG = 1
 
 
 class SourceFilter(DefaultFilter):
-    """Passes changes to Python files and folders under src/, and to .env.
+    """Passes changes to Python files and folders, for the watch on src/.
+
+    Files written into a new folder before its watch starts would be
+    missed, and a moved-away folder reports only itself, so folders
+    restart the bot too.
 
     Everything else, such as the SQLite file the bot writes on every
     press and log files, is ignored, or the bot would restart itself.
@@ -32,73 +45,163 @@ class SourceFilter(DefaultFilter):
     def __init__(self, root: Path) -> None:
         super().__init__()
         self.root = root
-        self.src = root / "src"
-        self.env = root / ".env"
+        # A deleted folder can't be checked with is_dir(), so this
+        # remembers which paths are folders.
+        self.folders = set((root / "src").glob("**/"))
 
     def __call__(self, change: Change, path: str) -> bool:
         file = Path(path)
-        if file == self.env:
-            return True
-        if not file.is_relative_to(self.src):
+        if file.suffix != ".py" and not self.is_folder_change(change, file):
             return False
         # Only the part inside the project, so a checkout under a folder
-        # such as ~/.venv/ still restarts.
+        # that DefaultFilter ignores, such as ~/.venv/, still restarts.
         inside = str(file.relative_to(self.root))
-        # Folders have no suffix. A deleted one can't be checked with
-        # is_dir(), so anything without a suffix counts as a folder.
-        if file.suffix not in (".py", ""):
-            return False
         # DefaultFilter ignores the change, so mutating it does nothing.
         return super().__call__(change, inside)  # pragma: no mutate
 
+    def is_folder_change(self, change: Change, file: Path) -> bool:
+        if change == Change.added and file.is_dir():
+            # With the folders inside, for a folder moved in whole.
+            self.folders.update(file.glob("**/"))
+            return True
+        if change == Change.deleted and file in self.folders:
+            # Unless it is back already, as in a batch that also has it
+            # added again.
+            if not file.is_dir():
+                self.folders = {
+                    folder for folder in self.folders if not folder.is_relative_to(file)
+                }
+            return True
+        return False
 
-def watched_folders(root: Path) -> list[Path]:
-    """The project folder itself, for .env, and every folder under src/.
 
-    Each is watched on its own, not recursively, so the large folders
-    in the project, such as .venv/, .git/ and mutmut's mutants/, get no
-    file watches at all.
+class Process(Protocol):
+    def stop(self) -> None: ...
+
+
+def run_bot(watcher_pid: int) -> None:
+    """Runs the bot, which stops like on Ctrl+C if the watcher dies, even
+    from SIGKILL, so it isn't left running on its own. Linux only."""
+    if sys.platform == "linux":
+        libc = ctypes.CDLL(None)
+        libc.prctl(PR_SET_PDEATHSIG, signal.SIGINT)
+        # The watcher may have died before prctl().
+        if os.getppid() != watcher_pid:
+            return
+    try:
+        bot.main()
+    except KeyboardInterrupt:
+        # Stopped before discord.py, which handles Ctrl+C itself, started.
+        pass
+
+
+class BotProcess:
+    """The bot in a fresh process, so it loads the code and .env again.
+
+    The watcher itself must not load .env: the bot would inherit those
+    values, and load_dotenv doesn't override them.
+
+    The bot shares the terminal, so Ctrl+C and closing the terminal reach
+    it directly. ctrl_c is set after Ctrl+C, so stop() first gives the bot
+    the whole STOP_SECONDS to stop by itself: a second SIGINT would cut
+    its logout from Discord short.
     """
-    folders = [root, root / "src"]
-    folders += sorted(
-        path
-        for path in (root / "src").rglob("*")
-        if path.is_dir() and "__pycache__" not in path.parts
-    )
-    return folders
+
+    def __init__(self, ctrl_c: threading.Event) -> None:
+        self.ctrl_c = ctrl_c
+        self.process = multiprocessing.get_context("spawn").Process(
+            target=run_bot, args=(os.getpid(),)
+        )
+        self.process.start()
+
+    def stop(self) -> None:
+        if self.ctrl_c.is_set():
+            # A SIGINT sent to the watcher alone still reaches the bot,
+            # after this.
+            self.process.join(STOP_SECONDS)
+        if self.process.is_alive():
+            # Like Ctrl+C, so the bot logs out of Discord cleanly.
+            os.kill(self.process.pid, signal.SIGINT)
+            self.process.join(STOP_SECONDS)
+        if self.process.is_alive():
+            self.process.kill()
+        self.process.join()
 
 
-def stop_if_folders_changed(root: Path, changes: Iterable[tuple[Change, str]]) -> None:
-    """Raises FoldersChanged when a change isn't to a Python file or .env,
-    which, after SourceFilter, means a folder under src/."""
-    for _, path in changes:
-        file = Path(path)
-        if file.suffix != ".py" and file != root / ".env":
-            raise FoldersChanged(path)
+async def watch_and_restart(
+    root: Path, start: Callable[[], Process], debounce: int = 1600
+) -> None:
+    """Starts the bot, and restarts it after each change, until cancelled.
+
+    src/ is watched recursively, which also picks up folders that a
+    branch switch deletes and recreates. The project folder is watched
+    on its own, only for .env, so .venv/, .git/ and mutmut's mutants/
+    get no file watches. A watch on the .env file itself would be lost
+    the first time an editor saves it by replacing the file.
+    """
+    env = root / ".env"
+    changed = asyncio.Event()
+
+    async def forward(path: Path, watch_filter, recursive: bool) -> None:
+        async for changes in awatch(
+            path, watch_filter=watch_filter, recursive=recursive, debounce=debounce
+        ):
+            names = sorted(str(Path(p).relative_to(root)) for _, p in changes)
+            log.info("Restarting the bot: %s changed", ", ".join(names))
+            changed.set()
+
+    async def restart() -> None:
+        while True:
+            # Cleared just before the start, so changes made while the
+            # last bot was stopping don't stop the new one at once. The
+            # new one loads them anyway.
+            changed.clear()
+            process = start()
+            try:
+                await changed.wait()
+            finally:
+                await asyncio.to_thread(process.stop)
+
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(forward(root / "src", SourceFilter(root), recursive=True))
+        tasks.create_task(
+            forward(root, lambda change, path: Path(path) == env, recursive=False)
+        )
+        tasks.create_task(restart())
 
 
 def main(root: Path = PROJECT_ROOT) -> None:
+    if sys.platform == "win32":
+        # It stops the bot with signals, which Windows doesn't have.
+        raise SystemExit("--watch doesn't work on Windows.")
     if not (root / "src").is_dir():
         raise SystemExit(
             f"--watch needs the project's source: {root / 'src'} doesn't exist."
             " Run it from a checkout of the project, with uv run."
         )
-    # The bot runs in a fresh process each time, so it reloads both the
-    # code and .env. The watcher itself must not load .env: the child
-    # would inherit those values, and load_dotenv doesn't override them.
-    while True:
-        try:
-            run_process(
-                *watched_folders(root),
-                target="just_one_more.bot.main",
-                target_type="function",
-                watch_filter=SourceFilter(root),
-                recursive=False,
-                # Raising here stops the bot, so it starts again below,
-                # watching the folders as they are now. That covers
-                # folders that a branch switch deletes and recreates.
-                callback=lambda changes: stop_if_folders_changed(root, changes),
-            )
-            return
-        except FoldersChanged as change:
-            log.info("%s changed; restarting the watcher", change)
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("[watch] %(message)s"))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    try:
+        asyncio.run(run_until_stopped(root))
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        # Stopping the loop stopped the bot.
+        pass
+
+
+async def run_until_stopped(root: Path) -> None:
+    """watch_and_restart(), until Ctrl+C or SIGTERM, as from kill or an
+    IDE, so the bot is stopped too, not left running on its own."""
+    task = asyncio.current_task()
+    assert task is not None
+    loop = asyncio.get_running_loop()
+    ctrl_c = threading.Event()
+
+    def on_ctrl_c() -> None:
+        ctrl_c.set()
+        task.cancel()
+
+    loop.add_signal_handler(signal.SIGINT, on_ctrl_c)
+    loop.add_signal_handler(signal.SIGTERM, task.cancel)
+    await watch_and_restart(root, lambda: BotProcess(ctrl_c))
