@@ -1,5 +1,6 @@
 """The Discord bot: /setup posts the game message, the button plays."""
 
+import argparse
 import asyncio
 import logging
 import math
@@ -390,6 +391,31 @@ def check_renamed_settings() -> None:
     if old:
         renames = ", ".join(f"{name} -> {RENAMED_SETTINGS[name]}" for name in old)
         raise SystemExit(f"Rename these settings: {renames}")
+
+
+def cli(argv: list[str] | None = None) -> None:
+    """The just-one-more command: runs the bot, or with --watch, runs it
+    and restarts it when its code or .env changes."""
+    parser = argparse.ArgumentParser(prog="just-one-more")
+    parser.add_argument(
+        "--watch",
+        action="store_true",
+        help="restart the bot when a Python file under src/ or .env changes",
+    )
+    if parser.parse_args(argv).watch:
+        # Imported here: watchfiles is a dev dependency, so the plain
+        # bot still runs without it.
+        try:
+            from just_one_more import watch
+        except ImportError:
+            raise SystemExit(
+                "--watch needs the dev dependencies: run it with uv run."
+            ) from None
+        # The watcher runs main() in a child process, not cli(), so the
+        # child can't start a watcher of its own.
+        watch.main()
+    else:
+        main()
 
 
 def main() -> None:

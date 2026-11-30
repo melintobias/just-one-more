@@ -9,9 +9,7 @@ dependencies = [
 ]
 
 [project.scripts]
-just-one-more = "just_one_more.bot:main"
-# Development only: needs watchfiles from the dev dependencies.
-just-one-more-watch = "just_one_more.watch:main"
+just-one-more = "just_one_more.bot:cli"
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]

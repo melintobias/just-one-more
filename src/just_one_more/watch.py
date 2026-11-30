@@ -1,6 +1,6 @@
 """Runs the bot and restarts it when its code or .env changes, like nodemon.
 
-For development: `uv run just-one-more-watch`. Needs the dev dependencies.
+For development: `uv run just-one-more --watch`. Needs the dev dependencies.
 """
 
 from pathlib import Path
