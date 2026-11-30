@@ -1,6 +1,6 @@
 # Just one more
 
-A Discord bot for a game that never ends. Each press of the button adds 1 to your score, but 1% of presses (`RESET_CHANCE_PERCENT`) reset you to 0. The leaderboard shows **current** scores, not best ones.
+A Discord bot for a game that never ends. Press the button to add 1 to your score. Some presses set other things in motion… The leaderboard shows **current** scores.
 
 ## How it plays
 
