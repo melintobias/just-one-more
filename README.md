@@ -65,7 +65,11 @@ Each Event is a module in `src/just_one_more/events/`: a `Chance` and an async f
 ```sh
 uv run pytest
 uv run ruff check
+uv run ty check             # reports warnings without failing
+uvx prek run --all-files    # spelling, ruff and ty, as in CI
 ```
+
+To run the hooks on every commit, including the Conventional Commits check on the message, install them once: `uvx prek install -t pre-commit -t commit-msg`.
 
 ### Mutation testing
 

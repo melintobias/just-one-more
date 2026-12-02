@@ -1,0 +1,30 @@
+version: "0.2"
+language: en
+useGitignore: true
+enableGlobDot: true
+# Words from the files the kit set up. Project words go in the dictionary.
+words:
+  - EDITMSG
+  - addopts
+  - FURB
+  - mutmut
+  - testpaths
+dictionaries:
+  - project-dictionary
+  - python
+dictionaryDefinitions:
+  - name: project-dictionary
+    path: ./.cspell/project-dictionary.txt
+    addWords: true
+ignorePaths:
+  - .git/
+  - .venv/
+  - uv.lock
+  - "**/__pycache__/"
+patterns:
+  - name: git-commit-comment-lines
+    pattern: /^#.*/gm
+languageSettings:
+  - languageId: git-commit,commit-msg
+    ignoreRegExpList:
+      - git-commit-comment-lines
