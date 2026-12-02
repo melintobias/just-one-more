@@ -5,6 +5,7 @@ enableGlobDot: true
 # Words from the files the kit set up. Project words go in the dictionary.
 words:
   - EDITMSG
+  - prek
   - addopts
   - FURB
   - mutmut
