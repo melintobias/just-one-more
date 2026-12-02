@@ -69,7 +69,7 @@ uv run ty check             # reports warnings without failing
 uvx prek run --all-files    # spelling, ruff and ty, as in CI
 ```
 
-To run the hooks on every commit, including the Conventional Commits check on the message, install them once: `uvx prek install -t pre-commit -t commit-msg`.
+To run the hooks on every commit, including the Conventional Commits check on the message, install them once: `uvx prek install`.
 
 ### Mutation testing
 
