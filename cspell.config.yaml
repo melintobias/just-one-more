@@ -1,0 +1,43 @@
+version: "0.2"
+language: en
+useGitignore: true
+enableGlobDot: true
+# Words from the tooling's own files. Project words go in the dictionary.
+words:
+  - commondir
+  - EDITMSG
+  - gitdir
+  - prek
+  - addopts
+  - FURB
+  - htmlcov
+  - mutmut
+dictionaries:
+  - project-dictionary
+  - python
+dictionaryDefinitions:
+  - name: project-dictionary
+    path: ./.cspell/project-dictionary.txt
+    addWords: true
+ignorePaths:
+  # Everything in .git except COMMIT_EDITMSG, which the commit-msg hook checks,
+  # also when it belongs to a worktree.
+  - .git/{hooks,info,logs,objects,refs}/**
+  - .git/{HEAD,ORIG_HEAD,FETCH_HEAD,config,description,index,packed-refs}
+  - .git/worktrees/*/{logs,refs}/**
+  - .git/worktrees/*/{HEAD,ORIG_HEAD,FETCH_HEAD,commondir,gitdir,index}
+  - .git/modules/**/{hooks,info,logs,objects,refs}/**
+  - .git/modules/**/{HEAD,ORIG_HEAD,FETCH_HEAD,config,description,index,packed-refs}
+  - .venv/
+  - uv.lock
+  - "**/__pycache__/"
+patterns:
+  - name: git-commit-comment-lines
+    pattern: /^#.*/gm
+  - name: git-commit-scissors-and-below
+    pattern: /^# -+ >8 -+$[\s\S]*/gm
+languageSettings:
+  - languageId: git-commit,commit-msg
+    ignoreRegExpList:
+      - git-commit-comment-lines
+      - git-commit-scissors-and-below

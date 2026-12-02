@@ -1,0 +1,32 @@
+convention:
+  commitTypes:
+    - build # Build tools, CI pipeline, dependencies, project versions
+    - chore # Miscellaneous commits (`.gitignore`, etc.)
+    - ci # CI configuration
+    - docs # Documentation only
+    - feat # Add or remove features
+    - fix # Fix bugs
+    - merge # Merge branches
+    - ops # Infrastructure, deployment, backup, recovery
+    - perf # Improve performance
+    - refactor # Restructure code without changing its behavior
+    - revert # Revert previous commits
+    - style # Whitespace, formatting and other changes without meaning
+    - test # Add missing or correct existing tests
+  # Empty: any scope is allowed.
+  commitScopes: []
+  releaseTagGlobPattern: v[0-9]*.[0-9]*.[0-9]*
+changelog:
+  commitTypes:
+    - feat
+    - fix
+    - perf
+    - merge
+  includeInvalidCommits: true
+  commitIgnoreRegexPattern: "^WIP "
+  headlines:
+    feat: Features
+    fix: Bug Fixes
+    perf: Performance Improvements
+    merge: Merges
+    breakingChange: BREAKING CHANGES
